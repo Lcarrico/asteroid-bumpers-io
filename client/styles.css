@@ -12,8 +12,8 @@ body {
 
 #game-container {
   position: relative;
-  width: 800px; /* Ensure the container matches the canvas size */
-  height: 600px;
+  width: 1000; /* Ensure the container matches the canvas size */
+  height: 800px;
   display: flex;
   justify-content: center;
   align-items: center;

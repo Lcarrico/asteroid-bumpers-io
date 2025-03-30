@@ -1,14 +1,14 @@
 // Initialize PixiJS
 const app = new PIXI.Application({
   view: document.getElementById('game-canvas'), // Ensure this matches the canvas ID in index.html
-  width: 800,
-  height: 600,
+  width: 1000,
+  height: 800,
   backgroundColor: 0x000000,
   antialias: true, // smooth edges
 });
 
 // Adjust the arena size to remain 800x600
-const arenaSize = { width: 800, height: 600 };
+const arenaSize = { width: 1000, height: 800 };
 
 // Use the global `io` and `kd` objects provided by the CDNs
 const socket = io('http://192.168.0.185:3000'); // Replace with your server's IP address
@@ -248,7 +248,7 @@ socket.on('update', (state) => {
   
     // Draw the base shape with the main color
     dot.beginFill(PIXI.utils.string2hex(player.color));
-    dot.drawPolygon(dot.customPoints);
+    dot.drawPolygon(dot.customPoints.map((coord) => coord * 1.5)); // Scale up the shape
     dot.endFill();
   
     // Add lighter and darker shades as overlays
@@ -258,8 +258,8 @@ socket.on('update', (state) => {
       const scale = 0.8 + index * 0.1; // Scale down for each shade
       const scaledPoints = dot.customPoints.map((coord, i) =>
         i % 2 === 0
-          ? coord * scale // Scale x-coordinates
-          : coord * scale // Scale y-coordinates
+          ? coord * scale * 1.5 // Scale x-coordinates
+          : coord * scale * 1.5 // Scale y-coordinates
       );
       dot.drawPolygon(scaledPoints);
       dot.endFill();
@@ -303,12 +303,47 @@ socket.on('playerLeft', (data) => {
     .join('<br>');
 });
 
+// Function to create a disintegration effect on death
+function createDisintegrationEffect(dot, color) {
+  const particles = [];
+  const numParticles = 30; // Number of particles
+  for (let i = 0; i < numParticles; i++) {
+    const particle = new PIXI.Graphics();
+    particle.beginFill(PIXI.utils.string2hex(color || 0xffffff)); // Use the player's color
+    particle.drawCircle(0, 0, Math.random() * 3 + 1); // Random particle size
+    particle.endFill();
+    particle.x = dot.x;
+    particle.y = dot.y;
+    particle.vx = (Math.random() - 0.5) * 5; // Random velocity
+    particle.vy = (Math.random() - 0.5) * 5;
+    particle.alpha = 1;
+    particles.push(particle);
+    app.stage.addChild(particle);
+  }
+
+  // Animate particles
+  const particleInterval = setInterval(() => {
+    particles.forEach((particle, index) => {
+      particle.x += particle.vx;
+      particle.y += particle.vy;
+      particle.alpha -= 0.05; // Fade out
+      if (particle.alpha <= 0) {
+        app.stage.removeChild(particle);
+        particles.splice(index, 1);
+      }
+    });
+    if (particles.length === 0) {
+      clearInterval(particleInterval);
+    }
+  }, 16);
+}
+
 // Listen for player death (disintegration effect)
 socket.on('playerDied', (data) => {
   const dot = playerContainer.children.find((child) => child.playerId === data.id);
   if (dot) {
     const player = players[data.id];
-    createDisintegratingEffect(dot, player.color); // Use the player's color for the effect
+    createDisintegrationEffect(dot, player.color); // Use the player's color for the effect
     playerContainer.removeChild(dot);
   }
 });

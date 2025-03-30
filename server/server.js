@@ -17,8 +17,8 @@ app.use(cors());
 app.use(express.static('../client'));
 
 const players = {};
-const arenaSize = { width: 800, height: 600 };
-const dotRadius = 20;
+const arenaSize = { width: 1000, height: 800 };
+const dotRadius = 30; // Increase player size
 const maxScore = 5;
 
 const engine = Matter.Engine.create();
@@ -167,21 +167,57 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
 
 setInterval(() => {
   Matter.Engine.update(engine, 1000 / 60);
+
+  // Apply gravity effect between players
+  const gravityStrength = 2.5; // Increased strength of the gravitational pull
+  const playerBodies = Object.values(players).map((player) => player.body);
+
+  playerBodies.forEach((bodyA) => {
+    playerBodies.forEach((bodyB) => {
+      if (bodyA !== bodyB) {
+        const dx = bodyB.position.x - bodyA.position.x;
+        const dy = bodyB.position.y - bodyA.position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance > 0) {
+          const forceMagnitude = gravityStrength / (distance * distance); // Inverse square law
+          const force = {
+            x: (dx / distance) * forceMagnitude,
+            y: (dy / distance) * forceMagnitude,
+          };
+          Matter.Body.applyForce(bodyA, bodyA.position, force);
+        }
+      }
+    });
+  });
+
   for (const id in players) {
     const player = players[id];
     const { x, y } = player.body.position;
 
-    // Remove death zone logic
+    // Check if the player has crossed the boundaries
     if (x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height) {
+      // Emit playerDied event for disintegration effect
+      io.emit('playerDied', { id });
+
+      // Respawn the player
       Matter.Body.setPosition(player.body, {
         x: Math.random() * arenaSize.width,
         y: Math.random() * arenaSize.height,
       });
       Matter.Body.setVelocity(player.body, { x: 0, y: 0 });
+
+      // Mark the player as just respawned
+      player.justRespawned = true;
+
       if (player.lastTouchedBy && players[player.lastTouchedBy]) {
         players[player.lastTouchedBy].score += 1;
       }
+
       player.lastTouchedBy = null;
+    } else {
+      // Reset the respawn flag if the player is within bounds
+      player.justRespawned = false;
     }
   }
 
@@ -199,6 +235,7 @@ setInterval(() => {
           shades: player.shades,
           rotation: player.body.angle,
           shape: player.shape,
+          justRespawned: player.justRespawned, // Include respawn flag
         },
       ])
     )
