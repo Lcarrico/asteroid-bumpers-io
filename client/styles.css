@@ -1,0 +1,34 @@
+body {
+  margin: 0;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 100vh;
+  background-color: #282c34;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+#game-container {
+  position: relative;
+  width: 800px; /* Ensure the container matches the canvas size */
+  height: 600px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+#game-canvas {
+  display: block;
+  width: 100%; /* Ensure the canvas fills the container */
+  height: 100%;
+  background-color: #000;
+  border: 2px solid white;
+}
+
+#scoreboard {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  font-size: 18px;
+}

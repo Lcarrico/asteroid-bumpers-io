@@ -1,0 +1,111 @@
+// Initialize PixiJS
+const app = new PIXI.Application({
+  view: document.getElementById('game-canvas'), // Ensure this matches the canvas ID in index.html
+  width: 800,
+  height: 600,
+  backgroundColor: 0x000000,
+});
+
+// Use the global `io` and `kd` objects provided by the CDNs
+const socket = io('http://192.168.0.185:3000'); // Replace with your server's IP address
+
+const players = {};
+const arenaSize = { width: 800, height: 600 };
+
+// Create a container for players
+const playerContainer = new PIXI.Container();
+app.stage.addChild(playerContainer);
+
+// Create a scoreboard
+const scoreboard = document.getElementById('scoreboard');
+
+// Log when the client connects to the server
+socket.on('connect', () => {
+  console.log('Connected to server with ID:', socket.id);
+});
+
+// Log errors if the connection fails
+socket.on('connect_error', (err) => {
+  console.error('Connection error:', err);
+});
+
+// Listen for initialization
+socket.on('init', (data) => {
+  console.log('Received init event:', data); // Log the initial game state
+  Object.assign(players, data.players); // Ensure players are being initialized
+  Object.assign(arenaSize, data.arenaSize);
+});
+
+// Listen for game state updates
+socket.on('update', (state) => {
+  console.log('Rendering players:', state); // Log player positions
+  Object.assign(players, state);
+
+  // Render players
+  const renderedPlayerIds = new Set(Object.keys(players));
+  playerContainer.children.forEach((child) => {
+    if (!renderedPlayerIds.has(child.playerId)) {
+      playerContainer.removeChild(child); // Remove players no longer in the game
+    }
+  });
+
+  for (const id in players) {
+    const player = players[id];
+    let dot = playerContainer.children.find((child) => child.playerId === id);
+
+    if (!dot) {
+      // Create a new dot if it doesn't exist
+      dot = new PIXI.Graphics();
+      dot.playerId = id; // Attach player ID to the dot
+      playerContainer.addChild(dot);
+    }
+
+    // Update the dot's appearance and position
+    dot.clear();
+    dot.beginFill(PIXI.utils.string2hex(player.color));
+    dot.drawCircle(0, 0, 20);
+    dot.endFill();
+    dot.x = player.x;
+    dot.y = player.y;
+  }
+
+  // Update scoreboard
+  scoreboard.innerHTML = Object.entries(players)
+    .map(([id, player]) => `Player ${id}: ${player.score}`)
+    .join('<br>');
+});
+
+// Listen for playerLeft event
+socket.on('playerLeft', (data) => {
+  console.log('Player left:', data.id); // Log the player who left
+  delete players[data.id]; // Remove the player from the local state
+
+  // Remove the player's dot from the screen
+  const dot = playerContainer.children.find((child) => child.playerId === data.id);
+  if (dot) {
+    playerContainer.removeChild(dot);
+  }
+
+  // Update the scoreboard
+  scoreboard.innerHTML = Object.entries(players)
+    .map(([id, player]) => `Player ${id}: ${player.score}`)
+    .join('<br>');
+});
+
+// Handle player input
+const movement = { vx: 0, vy: 0 };
+
+// Use the global `kd` object provided by the CDN
+kd.W.down(() => (movement.vy = -2));
+kd.W.up(() => (movement.vy = 0));
+kd.S.down(() => (movement.vy = 2));
+kd.S.up(() => (movement.vy = 0));
+kd.A.down(() => (movement.vx = -2));
+kd.A.up(() => (movement.vx = 0));
+kd.D.down(() => (movement.vx = 2));
+kd.D.up(() => (movement.vx = 0));
+
+kd.run(() => {
+  kd.tick();
+  socket.emit('move', movement); // Emit movement to server
+});
