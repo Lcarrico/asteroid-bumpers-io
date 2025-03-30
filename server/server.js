@@ -37,7 +37,12 @@ io.on('connection', (socket) => {
     Math.random() * arenaSize.width,
     Math.random() * arenaSize.height,
     dotRadius,
-    { restitution: 0.9, friction: 0.01, frictionAir: 0.02 } // Physics properties
+    { 
+      restitution: 0.9, 
+      friction: 0.01, 
+      frictionAir: 0.02,
+      angularVelocity: (Math.random() - 0.5) * 0.1 // Add random rotational velocity
+    }
   );
   playerBody.id = socket.id;
 
@@ -77,6 +82,10 @@ io.on('connection', (socket) => {
       const forceMagnitude = 0.001; // Adjust this value for acceleration
       const force = { x: data.vx * forceMagnitude, y: data.vy * forceMagnitude };
       Matter.Body.applyForce(player.body, player.body.position, force);
+
+      // Apply rotational force based on movement
+      const torque = (data.vx - data.vy) * 0.0001; // Adjust this value for rotation
+      Matter.Body.setAngularVelocity(player.body, player.body.angularVelocity + torque);
     }
   });
 
@@ -154,7 +163,13 @@ setInterval(() => {
     Object.fromEntries(
       Object.entries(players).map(([id, player]) => [
         id,
-        { x: player.body.position.x, y: player.body.position.y, score: player.score, color: player.color },
+        { 
+          x: player.body.position.x, 
+          y: player.body.position.y, 
+          score: player.score, 
+          color: player.color,
+          rotation: player.body.angle // Include rotation in the game state
+        },
       ])
     )
   );

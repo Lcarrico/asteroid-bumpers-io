@@ -91,34 +91,36 @@ socket.on('update', (state) => {
     let dot = playerContainer.children.find((child) => child.playerId === id);
 
     if (!dot) {
-      // Create a new dot if it doesn't exist
       dot = new PIXI.Graphics();
-      dot.playerId = id; // Attach player ID to the dot
+      dot.playerId = id;
+    
+      // 🌑 Generate once: noisy circle points
+      const radius = 20;
+      const points = [];
+      const segments = 12;
+    
+      for (let i = 0; i < segments; i++) {
+        const angle = (Math.PI * 2 * i) / segments;
+        const noise = 0.8 + Math.random() * 0.4;
+        points.push(Math.cos(angle) * radius * noise);
+        points.push(Math.sin(angle) * radius * noise);
+      }
+    
+      dot.customPoints = points; // 💾 cache it
+    
       playerContainer.addChild(dot);
     }
 
     // Update the dot's appearance and position
     dot.clear();
     dot.beginFill(PIXI.utils.string2hex(player.color));
-
-    const radius = 20;
-    const points = [];
-    const segments = 12;
-
-    // this is replacement for: dot.drawCircle(0, 0, 20);
-    for (let i = 0; i < segments; i++) {
-      const angle = (Math.PI * 2 * i) / segments;
-      const noise = 0.8 + Math.random() * 0.4; // random jagginess
-      points.push(Math.cos(angle) * radius * noise);
-      points.push(Math.sin(angle) * radius * noise);
-    }
-
-    dot.drawPolygon(points);
-
-
+    dot.drawPolygon(dot.customPoints); // 🔁 reuse cached points
     dot.endFill();
     dot.x = player.x;
     dot.y = player.y;
+
+    // Apply rotation
+    dot.rotation = player.rotation || 0; // Use the rotation property from the server
   }
 
   // Update scoreboard
