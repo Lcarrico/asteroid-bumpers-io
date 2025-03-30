@@ -4,7 +4,8 @@ body {
   justify-content: center;
   align-items: center;
   height: 100vh;
-  background-color: #282c34;
+  background: linear-gradient(135deg, #000000, #2c2c2c); /* Black-greyish gradient */
+  overflow: hidden;
   color: white;
   font-family: Arial, sans-serif;
 }
@@ -22,8 +23,9 @@ body {
   display: block;
   width: 100%; /* Ensure the canvas fills the container */
   height: 100%;
-  background-color: #000;
+  background-color: #000; /* Black background for the game */
   border: 2px solid white;
+  box-shadow: 0 0 20px rgba(0, 255, 255, 0.5); /* Neon glow around the canvas */
 }
 
 #scoreboard {
@@ -31,4 +33,5 @@ body {
   top: 10px;
   left: 10px;
   font-size: 18px;
+  text-shadow: 0 0 10px rgba(255, 255, 255, 0.8), 0 0 20px rgba(255, 255, 255, 0.5); /* Glowing effect */
 }

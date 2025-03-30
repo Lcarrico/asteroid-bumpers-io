@@ -37,7 +37,7 @@ io.on('connection', (socket) => {
     Math.random() * arenaSize.width,
     Math.random() * arenaSize.height,
     dotRadius,
-    { restitution: 0.9, friction: 0.01, frictionAir: 0.02 } // Set restitution to 0.9 to make players bouncy
+    { restitution: 0.9, friction: 0.01, frictionAir: 0.02 } // Physics properties
   );
   playerBody.id = socket.id;
 
@@ -48,7 +48,7 @@ io.on('connection', (socket) => {
   players[socket.id] = {
     body: playerBody,
     score: 0,
-    color: `hsl(${Math.random() * 360}, 100%, 50%)`,
+    color: `hsl(${Math.random() * 360}, 100%, 50%)`, // Random color
     lastTouchedBy: null, // Track the last player to touch this player
   };
 

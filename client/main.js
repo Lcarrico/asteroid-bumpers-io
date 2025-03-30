@@ -12,6 +12,42 @@ const socket = io('http://192.168.0.185:3000'); // Replace with your server's IP
 const players = {};
 const arenaSize = { width: 800, height: 600 };
 
+// Create a container for background particles
+const backgroundParticleContainer = new PIXI.Container();
+app.stage.addChildAt(backgroundParticleContainer, 0); // Add behind everything else
+
+// Function to create background particles
+function createBackgroundParticles() {
+  for (let i = 0; i < 100; i++) {
+    const particle = new PIXI.Graphics();
+    particle.beginFill(0xffffff, Math.random() * 0.5 + 0.3); // Semi-transparent white particles
+    particle.drawCircle(0, 0, Math.random() * 2 + 1); // Random particle size
+    particle.endFill();
+    particle.x = Math.random() * arenaSize.width;
+    particle.y = Math.random() * arenaSize.height;
+    particle.vx = (Math.random() - 0.5) * 0.5; // Slow random velocity
+    particle.vy = (Math.random() - 0.5) * 0.5;
+    backgroundParticleContainer.addChild(particle);
+  }
+}
+
+// Update background particles in the game loop
+function updateBackgroundParticles() {
+  backgroundParticleContainer.children.forEach((particle) => {
+    particle.x += particle.vx;
+    particle.y += particle.vy;
+
+    // Wrap particles around the edges of the canvas
+    if (particle.x < 0) particle.x = arenaSize.width;
+    if (particle.x > arenaSize.width) particle.x = 0;
+    if (particle.y < 0) particle.y = arenaSize.height;
+    if (particle.y > arenaSize.height) particle.y = 0;
+  });
+}
+
+// Initialize background particles
+createBackgroundParticles();
+
 // Create a container for players
 const playerContainer = new PIXI.Container();
 app.stage.addChild(playerContainer);
@@ -107,5 +143,6 @@ kd.D.up(() => (movement.vx = 0));
 
 kd.run(() => {
   kd.tick();
+  updateBackgroundParticles(); // Update background particles
   socket.emit('move', movement); // Emit movement to server
 });
