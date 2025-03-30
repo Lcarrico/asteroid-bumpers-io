@@ -1,19 +1,19 @@
 const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
-const cors = require('cors'); // Add this line
-const { updateGameState, getGameState } = require('./gameState');
+const cors = require('cors');
+const Matter = require('matter-js'); // Import Matter.js
 
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, {
   cors: {
-    origin: '*', // Allow all origins (or specify your client URL)
+    origin: '*',
     methods: ['GET', 'POST'],
   },
 });
 
-app.use(cors()); // Enable CORS for Express
+app.use(cors());
 app.use(express.static('../client'));
 
 const players = {};
@@ -21,120 +21,143 @@ const arenaSize = { width: 800, height: 600 };
 const dotRadius = 20;
 const maxScore = 5;
 
+// Create a Matter.js engine
+const engine = Matter.Engine.create();
+const world = engine.world;
+
+// Disable gravity (since this is a top-down game)
+engine.gravity.y = 0;
+engine.gravity.x = 0;
+
 io.on('connection', (socket) => {
   console.log('A player connected:', socket.id);
 
-  // Add new player to the game state
+  // Create a Matter.js body for the player
+  const playerBody = Matter.Bodies.circle(
+    Math.random() * arenaSize.width,
+    Math.random() * arenaSize.height,
+    dotRadius,
+    { restitution: 0.9, friction: 0.01, frictionAir: 0.02 } // Set restitution to 0.9 to make players bouncy
+  );
+  playerBody.id = socket.id;
+
+  // Add the player body to the world
+  Matter.World.add(world, playerBody);
+
+  // Add the player to the game state
   players[socket.id] = {
-    x: Math.random() * arenaSize.width,
-    y: Math.random() * arenaSize.height,
-    vx: 0,
-    vy: 0,
+    body: playerBody,
     score: 0,
     color: `hsl(${Math.random() * 360}, 100%, 50%)`,
-    stunned: false, // Add a stunned property
+    lastTouchedBy: null, // Track the last player to touch this player
   };
 
   // Send initial game state to the new player
-  socket.emit('init', { id: socket.id, players, arenaSize });
+  socket.emit('init', {
+    id: socket.id,
+    players: Object.fromEntries(
+      Object.entries(players).map(([id, player]) => [
+        id,
+        { x: player.body.position.x, y: player.body.position.y, score: player.score, color: player.color },
+      ])
+    ),
+    arenaSize,
+  });
 
   // Broadcast new player to others
-  socket.broadcast.emit('playerJoined', { id: socket.id, player: players[socket.id] });
+  socket.broadcast.emit('playerJoined', {
+    id: socket.id,
+    player: { x: playerBody.position.x, y: playerBody.position.y, score: 0, color: players[socket.id].color },
+  });
 
   socket.on('move', (data) => {
     const player = players[socket.id];
     if (player) {
-      player.vx = data.vx; // Update velocity
-      player.vy = data.vy;
+      // Apply a force in the direction of movement
+      const forceMagnitude = 0.001; // Adjust this value for acceleration
+      const force = { x: data.vx * forceMagnitude, y: data.vy * forceMagnitude };
+      Matter.Body.applyForce(player.body, player.body.position, force);
     }
   });
 
   socket.on('disconnect', () => {
     console.log('A player disconnected:', socket.id);
-    delete players[socket.id];
-    io.emit('playerLeft', { id: socket.id }); // Notify clients that a player left
+    const player = players[socket.id];
+    if (player) {
+      Matter.World.remove(world, player.body); // Remove the player's body from the world
+      delete players[socket.id];
+      io.emit('playerLeft', { id: socket.id });
+    }
+  });
+});
+
+// Detect collisions and track the last player to touch each player
+Matter.Events.on(engine, 'collisionStart', (event) => {
+  const pairs = event.pairs;
+  pairs.forEach((pair) => {
+    const bodyA = pair.bodyA;
+    const bodyB = pair.bodyB;
+
+    // Check if the collision is between two players
+    const playerA = Object.values(players).find((p) => p.body === bodyA);
+    const playerB = Object.values(players).find((p) => p.body === bodyB);
+
+    if (playerA && playerB) {
+      // Update the lastTouchedBy property
+      playerA.lastTouchedBy = bodyB.id;
+      playerB.lastTouchedBy = bodyA.id;
+    }
   });
 });
 
 // Game loop
 setInterval(() => {
-  // Update player positions
+  // Update the physics engine
+  Matter.Engine.update(engine, 1000 / 60);
+
+  // Check for players crossing the boundaries
   for (const id in players) {
     const player = players[id];
+    const { x, y } = player.body.position;
 
-    // Skip movement updates if the player is stunned
-    if (!player.stunned) {
-      player.x += player.vx;
-      player.y += player.vy;
-    }
+    // Check if the player has crossed the boundaries
+    if (x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height) {
+      // Respawn the player
+      Matter.Body.setPosition(player.body, {
+        x: Math.random() * arenaSize.width,
+        y: Math.random() * arenaSize.height,
+      });
+      Matter.Body.setVelocity(player.body, { x: 0, y: 0 });
 
-    // Keep players within bounds and handle wall collisions
-    if (player.x < 0 || player.x > arenaSize.width || player.y < 0 || player.y > arenaSize.height) {
-      // Respawn player
-      player.x = Math.random() * arenaSize.width;
-      player.y = Math.random() * arenaSize.height;
-      player.vx = 0;
-      player.vy = 0;
+      // Award a point to the last player to touch this player
+      if (player.lastTouchedBy && players[player.lastTouchedBy]) {
+        players[player.lastTouchedBy].score += 1;
 
-      // Award points to other players
-      for (const otherId in players) {
-        if (otherId !== id) {
-          players[otherId].score += 1;
-          if (players[otherId].score >= maxScore) {
-            io.emit('gameOver', { winner: otherId });
-            for (const resetId in players) {
-              players[resetId].score = 0;
-            }
+        // Check for game over
+        if (players[player.lastTouchedBy].score >= maxScore) {
+          io.emit('gameOver', { winner: player.lastTouchedBy });
+          // Reset all scores
+          for (const resetId in players) {
+            players[resetId].score = 0;
           }
         }
       }
-    }
-  }
 
-  // Handle collisions
-  const playerIds = Object.keys(players);
-  for (let i = 0; i < playerIds.length; i++) {
-    for (let j = i + 1; j < playerIds.length; j++) {
-      const p1 = players[playerIds[i]];
-      const p2 = players[playerIds[j]];
-      const dx = p1.x - p2.x;
-      const dy = p1.y - p2.y;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-
-      if (distance < dotRadius * 2) {
-        // Calculate collision angle
-        const angle = Math.atan2(dy, dx);
-
-        // Calculate new velocities for both players
-        const force = 2; // Adjust force as needed
-        const p1vx = Math.cos(angle) * force;
-        const p1vy = Math.sin(angle) * force;
-        const p2vx = -Math.cos(angle) * force;
-        const p2vy = -Math.sin(angle) * force;
-
-        // Apply velocity changes
-        p1.vx += p1vx;
-        p1.vy += p1vy;
-        p2.vx += p2vx;
-        p2.vy += p2vy;
-
-        // Stun the player who is hit (p2 in this case)
-        if (!p2.stunned) {
-          p2.stunned = true;
-          p2.vx = 0;
-          p2.vy = 0;
-
-          // Remove the stun after 500ms
-          setTimeout(() => {
-            p2.stunned = false;
-          }, 500);
-        }
-      }
+      // Reset the lastTouchedBy property
+      player.lastTouchedBy = null;
     }
   }
 
   // Broadcast updated game state
-  io.emit('update', players);
+  io.emit(
+    'update',
+    Object.fromEntries(
+      Object.entries(players).map(([id, player]) => [
+        id,
+        { x: player.body.position.x, y: player.body.position.y, score: player.score, color: player.color },
+      ])
+    )
+  );
 }, 1000 / 60);
 
 server.listen(3000, () => console.log('Server running on http://localhost:3000'));
