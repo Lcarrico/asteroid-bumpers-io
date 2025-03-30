@@ -7,11 +7,13 @@ const app = new PIXI.Application({
   antialias: true, // smooth edges
 });
 
+// Adjust the arena size to remain 800x600
+const arenaSize = { width: 800, height: 600 };
+
 // Use the global `io` and `kd` objects provided by the CDNs
 const socket = io('http://192.168.0.185:3000'); // Replace with your server's IP address
 
 const players = {};
-const arenaSize = { width: 800, height: 600 };
 
 // Create a container for background particles
 const backgroundParticleContainer = new PIXI.Container();
@@ -56,6 +58,47 @@ app.stage.addChild(playerContainer);
 // Create a scoreboard
 const scoreboard = document.getElementById('scoreboard');
 
+// Create a UI for entering the player's name
+const nameInputContainer = document.createElement('div');
+nameInputContainer.style.position = 'absolute';
+nameInputContainer.style.top = '50%';
+nameInputContainer.style.left = '50%';
+nameInputContainer.style.transform = 'translate(-50%, -50%)';
+nameInputContainer.style.backgroundColor = '#000';
+nameInputContainer.style.padding = '20px';
+nameInputContainer.style.borderRadius = '10px';
+nameInputContainer.style.textAlign = 'center';
+
+const nameInput = document.createElement('input');
+nameInput.type = 'text';
+nameInput.placeholder = 'Enter your name';
+nameInput.style.marginBottom = '10px';
+nameInput.style.padding = '10px';
+nameInput.style.width = '200px';
+
+const startButton = document.createElement('button');
+startButton.textContent = 'Start';
+startButton.style.padding = '10px 20px';
+startButton.style.cursor = 'pointer';
+
+nameInputContainer.appendChild(nameInput);
+nameInputContainer.appendChild(document.createElement('br'));
+nameInputContainer.appendChild(startButton);
+document.body.appendChild(nameInputContainer);
+
+let playerName = '';
+
+// Handle the start button click
+startButton.addEventListener('click', () => {
+  playerName = nameInput.value.trim();
+  if (playerName) {
+    nameInputContainer.style.display = 'none';
+    socket.emit('setName', { name: playerName });
+  } else {
+    alert('Please enter a name to start!');
+  }
+});
+
 // Log when the client connects to the server
 socket.on('connect', () => {
   console.log('Connected to server with ID:', socket.id);
@@ -73,6 +116,94 @@ socket.on('init', (data) => {
   Object.assign(arenaSize, data.arenaSize);
 });
 
+// Function to create a disintegrating effect
+function createDisintegratingEffect(dot, color) {
+  const particles = [];
+  const numParticles = 20; // Number of particles
+  for (let i = 0; i < numParticles; i++) {
+    const particle = new PIXI.Graphics();
+    particle.beginFill(PIXI.utils.string2hex(color || 0xffffff)); // Use the player's color
+    particle.drawCircle(0, 0, Math.random() * 3 + 1); // Random particle size
+    particle.endFill();
+    particle.x = dot.x;
+    particle.y = dot.y;
+    particle.vx = (Math.random() - 0.5) * 5; // Random velocity
+    particle.vy = (Math.random() - 0.5) * 5;
+    particle.alpha = 1;
+    particles.push(particle);
+    app.stage.addChild(particle);
+  }
+
+  // Animate particles
+  const particleInterval = setInterval(() => {
+    particles.forEach((particle, index) => {
+      particle.x += particle.vx;
+      particle.y += particle.vy;
+      particle.alpha -= 0.05; // Fade out
+      if (particle.alpha <= 0) {
+        app.stage.removeChild(particle);
+        particles.splice(index, 1);
+      }
+    });
+    if (particles.length === 0) {
+      clearInterval(particleInterval);
+    }
+  }, 16);
+}
+
+// Function to create a reverse effect (respawn) with an enlarged effect
+function createRespawnEffect(dot, color) {
+  const respawnCircle = new PIXI.Graphics();
+  respawnCircle.beginFill(PIXI.utils.string2hex(color || 0xffffff), 0.5); // Use the player's color
+  respawnCircle.drawCircle(0, 0, 100); // Larger initial circle
+  respawnCircle.endFill();
+
+  // Set the position to the player's location before adding to the stage
+  respawnCircle.x = dot.x;
+  respawnCircle.y = dot.y;
+
+  app.stage.addChild(respawnCircle);
+
+  // Animate shrinking circle
+  const respawnInterval = setInterval(() => {
+    respawnCircle.x = dot.x; // Follow the player's x position
+    respawnCircle.y = dot.y; // Follow the player's y position
+    respawnCircle.scale.x -= 0.1; // Shrink the circle
+    respawnCircle.scale.y -= 0.1;
+    respawnCircle.alpha -= 0.05; // Fade out
+    if (respawnCircle.alpha <= 0) {
+      app.stage.removeChild(respawnCircle);
+      clearInterval(respawnInterval);
+    }
+  }, 16);
+}
+
+// Create a container for the top three players' scoreboard
+const topThreeContainer = document.createElement('div');
+topThreeContainer.style.position = 'absolute';
+topThreeContainer.style.top = '10px';
+topThreeContainer.style.left = '10px';
+topThreeContainer.style.color = 'white';
+topThreeContainer.style.fontFamily = 'Arial, sans-serif';
+topThreeContainer.style.fontSize = '16px';
+topThreeContainer.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
+topThreeContainer.style.padding = '10px';
+topThreeContainer.style.borderRadius = '5px';
+document.body.appendChild(topThreeContainer);
+
+// Create a container for the current player's information
+const currentPlayerContainer = document.createElement('div');
+currentPlayerContainer.style.position = 'absolute';
+currentPlayerContainer.style.top = '10px';
+currentPlayerContainer.style.right = '10px';
+currentPlayerContainer.style.color = 'white';
+currentPlayerContainer.style.fontFamily = 'Arial, sans-serif';
+currentPlayerContainer.style.fontSize = '16px';
+currentPlayerContainer.style.backgroundColor = 'rgba(0, 0, 0, 0.5)';
+currentPlayerContainer.style.padding = '10px';
+currentPlayerContainer.style.borderRadius = '5px';
+document.body.appendChild(currentPlayerContainer);
+
 // Listen for game state updates
 socket.on('update', (state) => {
   console.log('Rendering players:', state); // Log player positions
@@ -89,44 +220,70 @@ socket.on('update', (state) => {
   for (const id in players) {
     const player = players[id];
     let dot = playerContainer.children.find((child) => child.playerId === id);
-
+  
     if (!dot) {
       dot = new PIXI.Graphics();
       dot.playerId = id;
-    
-      // 🌑 Generate once: noisy circle points
-      const radius = 20;
-      const points = [];
-      const segments = 12;
-    
-      for (let i = 0; i < segments; i++) {
-        const angle = (Math.PI * 2 * i) / segments;
-        const noise = 0.8 + Math.random() * 0.4;
-        points.push(Math.cos(angle) * radius * noise);
-        points.push(Math.sin(angle) * radius * noise);
-      }
-    
-      dot.customPoints = points; // 💾 cache it
-    
+  
+      const points = player.shape.outer.flat(); // Flatten outer shape
+      dot.customPoints = points;
       playerContainer.addChild(dot);
+
+      // Set the player's position before triggering the respawn effect
+      dot.x = player.x;
+      dot.y = player.y;
+
+      // Trigger respawn effect for new players
+      createRespawnEffect(dot, player.color); // Use the player's color
     }
 
-    // Update the dot's appearance and position
+    // Check if the player has hit the wall and respawned
+    if (player.justRespawned) {
+      dot.x = player.x; // Ensure the position is updated
+      dot.y = player.y;
+      createRespawnEffect(dot, player.color); // Use the player's color
+    }
+  
     dot.clear();
+  
+    // Draw the base shape with the main color
     dot.beginFill(PIXI.utils.string2hex(player.color));
-    dot.drawPolygon(dot.customPoints); // 🔁 reuse cached points
+    dot.drawPolygon(dot.customPoints);
     dot.endFill();
+  
+    // Add lighter and darker shades as overlays
+    const shades = player.shades || [];
+    shades.forEach((shade, index) => {
+      dot.beginFill(PIXI.utils.string2hex(shade), 0.5); // Semi-transparent overlay
+      const scale = 0.8 + index * 0.1; // Scale down for each shade
+      const scaledPoints = dot.customPoints.map((coord, i) =>
+        i % 2 === 0
+          ? coord * scale // Scale x-coordinates
+          : coord * scale // Scale y-coordinates
+      );
+      dot.drawPolygon(scaledPoints);
+      dot.endFill();
+    });
+  
     dot.x = player.x;
     dot.y = player.y;
-
-    // Apply rotation
-    dot.rotation = player.rotation || 0; // Use the rotation property from the server
+    dot.rotation = player.rotation || 0;
   }
 
-  // Update scoreboard
-  scoreboard.innerHTML = Object.entries(players)
-    .map(([id, player]) => `Player ${id}: ${player.score}`)
-    .join('<br>');
+  // Update the top three players' scoreboard
+  const sortedPlayers = Object.values(players).sort((a, b) => b.score - a.score);
+  const topThree = sortedPlayers.slice(0, 3);
+  topThreeContainer.innerHTML = '<strong>Top Players:</strong><br>' +
+    topThree.map((player, index) => `${index + 1}. ${player.name || 'Player'}: ${player.score}`).join('<br>');
+
+  // Update the current player's information
+  const currentPlayer = players[socket.id];
+  if (currentPlayer) {
+    currentPlayerContainer.innerHTML = `<strong>Your Info:</strong><br>
+      Name: ${currentPlayer.name || 'Player'}<br>
+      Score: ${currentPlayer.score}<br>
+      Position: (${Math.round(currentPlayer.x)}, ${Math.round(currentPlayer.y)})`;
+  }
 });
 
 // Listen for playerLeft event
@@ -142,8 +299,18 @@ socket.on('playerLeft', (data) => {
 
   // Update the scoreboard
   scoreboard.innerHTML = Object.entries(players)
-    .map(([id, player]) => `Player ${id}: ${player.score}`)
+    .map(([id, player]) => `${player.name || 'Player'} (${id}): ${player.score}`)
     .join('<br>');
+});
+
+// Listen for player death (disintegration effect)
+socket.on('playerDied', (data) => {
+  const dot = playerContainer.children.find((child) => child.playerId === data.id);
+  if (dot) {
+    const player = players[data.id];
+    createDisintegratingEffect(dot, player.color); // Use the player's color for the effect
+    playerContainer.removeChild(dot);
+  }
 });
 
 // Handle player input
