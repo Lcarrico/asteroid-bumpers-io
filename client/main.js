@@ -4,6 +4,7 @@ const app = new PIXI.Application({
   width: 800,
   height: 600,
   backgroundColor: 0x000000,
+  antialias: true, // smooth edges
 });
 
 // Use the global `io` and `kd` objects provided by the CDNs
@@ -99,7 +100,22 @@ socket.on('update', (state) => {
     // Update the dot's appearance and position
     dot.clear();
     dot.beginFill(PIXI.utils.string2hex(player.color));
-    dot.drawCircle(0, 0, 20);
+
+    const radius = 20;
+    const points = [];
+    const segments = 12;
+
+    // this is replacement for: dot.drawCircle(0, 0, 20);
+    for (let i = 0; i < segments; i++) {
+      const angle = (Math.PI * 2 * i) / segments;
+      const noise = 0.8 + Math.random() * 0.4; // random jagginess
+      points.push(Math.cos(angle) * radius * noise);
+      points.push(Math.sin(angle) * radius * noise);
+    }
+
+    dot.drawPolygon(points);
+
+
     dot.endFill();
     dot.x = player.x;
     dot.y = player.y;
