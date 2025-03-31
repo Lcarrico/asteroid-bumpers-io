@@ -174,11 +174,29 @@ io.on('connection', (socket) => {
     shades: selectedColor.shades, // Light pastel shades
     lastTouchedBy: null,
     shape: shape,
+    attributes: {}, // Initialize attributes
   };
 
   socket.on('setName', (data) => {
     if (players[socket.id]) {
       players[socket.id].name = data.name;
+    }
+  });
+
+  // Listen for attribute updates from the client
+  socket.on('updateAttributes', (attributes) => {
+    const player = players[socket.id];
+    if (player) {
+      // Calculate the new mass based on the player's body area and skill points in mass
+      const baseMass = player.body.area / 1000; // Base mass derived from body area
+      const skillMass = (attributes.mass || 0) / 10; // Additional mass from skill points
+      const newMass = baseMass + skillMass;d
+
+      // Update the player's mass
+      Matter.Body.setMass(player.body, newMass);
+
+      // Store the updated attributes for use in other logic
+      player.attributes = attributes;
     }
   });
 
@@ -226,28 +244,23 @@ io.on('connection', (socket) => {
   socket.on('move', (data) => {
     const player = players[socket.id];
     if (player) {
-      const forceMagnitude = 0.001;
-      const force = { x: data.vx * forceMagnitude, y: data.vy * forceMagnitude };
-      Matter.Body.applyForce(player.body, player.body.position, force);
-
-      // Apply rotational acceleration in the same direction
-      const rotationalForce = 0.001; // Increased rotational acceleration
-      const torque = rotationalForce; // Always apply positive torque
-      Matter.Body.setAngularVelocity(player.body, player.body.angularVelocity + torque);
+      const acceleration = player.attributes.acceleration || 0.002; // Use the updated acceleration from attributes
+      const force = { x: data.vx * acceleration, y: data.vy * acceleration }; // Scale force by acceleration
+      Matter.Body.applyForce(player.body, player.body.position, force); // Apply force to the player's body
     }
   });
 
   socket.on('shockwave', (data) => {
     const player = players[socket.id];
     if (player) {
-      const shockwaveRadius = 150; // Radius of the shockwave
-      const pushStrength = 0.15; // Tripled strength of the push
+      const shockwaveRadius = data.radius || 150; // Use the radius from the player's attributes
+      const pushStrength = data.strength || 0.15; // Use the strength from the player's attributes
 
       // Broadcast the shockwave event with position and color
       io.emit('shockwave', {
         x: player.body.position.x,
         y: player.body.position.y,
-        color: player.color, // Send the player's color for the shockwave
+        color: player.color,
       });
 
       // Push other players
@@ -258,15 +271,11 @@ io.on('connection', (socket) => {
           const distance = Math.sqrt(dx * dx + dy * dy);
 
           if (distance > 0 && distance <= shockwaveRadius) {
-            // Apply force to the other player
             const pushForce = {
               x: (dx / distance) * pushStrength,
               y: (dy / distance) * pushStrength,
             };
             Matter.Body.applyForce(otherPlayer.body, otherPlayer.body.position, pushForce);
-
-            // Mark the other player as touched by the shockwave's owner
-            otherPlayer.lastTouchedBy = socket.id;
           }
         }
       });
@@ -278,15 +287,11 @@ io.on('connection', (socket) => {
         const distance = Math.sqrt(dx * dx + dy * dy);
 
         if (distance > 0 && distance <= shockwaveRadius) {
-          // Apply force to the AI
           const pushForce = {
             x: (dx / distance) * pushStrength,
             y: (dy / distance) * pushStrength,
           };
           Matter.Body.applyForce(ai.body, ai.body.position, pushForce);
-
-          // Mark the AI as touched by the shockwave's owner
-          ai.lastTouchedBy = socket.id;
         }
       });
     }

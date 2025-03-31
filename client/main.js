@@ -449,9 +449,180 @@ function updateMinimap() {
   }
 }
 
+// Create a container for the skill system
+const skillContainer = document.createElement('div');
+skillContainer.style.position = 'absolute';
+skillContainer.style.bottom = '10px';
+skillContainer.style.right = '10px';
+skillContainer.style.left = 'auto';
+skillContainer.style.transform = 'none';
+skillContainer.style.flexDirection = 'column';
+skillContainer.style.alignItems = 'flex-end';
+skillContainer.style.backgroundColor = 'rgba(0, 0, 0, 0.8)';
+skillContainer.style.padding = '10px';
+skillContainer.style.borderRadius = '10px';
+skillContainer.style.display = 'flex';
+skillContainer.style.gap = '20px';
+skillContainer.style.color = 'white';
+skillContainer.style.fontFamily = 'Arial, sans-serif';
+skillContainer.style.fontSize = '14px';
+document.body.appendChild(skillContainer);
+
+// Skill state
+const skills = {
+  mass: 0,
+  acceleration: 0,
+  shockwave: 0,
+  freePoints: 30, // Start with 30 skill points for testing
+  currentLevel: 0,
+};
+
+// Add a label to display the number of remaining skill points
+const skillPointsLabel = document.createElement('div');
+skillPointsLabel.textContent = `Skill Points: ${skills.freePoints}`;
+skillPointsLabel.style.marginBottom = '10px';
+skillPointsLabel.style.fontWeight = 'bold';
+skillContainer.appendChild(skillPointsLabel);
+
+// Function to create a skill UI element with the plus button on the left
+function createSkillElement(skillName) {
+  const skillElement = document.createElement('div');
+  skillElement.style.display = 'flex';
+  skillElement.style.alignItems = 'center';
+  skillElement.style.marginBottom = '10px';
+
+  const skillButton = document.createElement('button');
+  skillButton.textContent = '+';
+  skillButton.style.cursor = 'pointer';
+  skillButton.style.padding = '5px 10px';
+  skillButton.style.border = 'none';
+  skillButton.style.borderRadius = '5px';
+  skillButton.style.backgroundColor = '#555';
+  skillButton.style.color = 'white';
+  skillButton.style.marginRight = '10px';
+
+  const skillLabel = document.createElement('div');
+  skillLabel.textContent = `${skillName.charAt(0).toUpperCase() + skillName.slice(1)}: ${skills[skillName]}`;
+
+  skillButton.addEventListener('click', () => {
+    if (skills.freePoints > 0) {
+      skills[skillName] += 1; // Increment the skill value
+      skills.freePoints -= 1; // Decrement the free points
+      skillLabel.textContent = `${skillName.charAt(0).toUpperCase() + skillName.slice(1)}: ${skills[skillName]}`;
+      skillPointsLabel.textContent = `Skill Points: ${skills.freePoints}`;
+      updateSkillUI();
+    }
+  });
+
+  skillElement.appendChild(skillButton);
+  skillElement.appendChild(skillLabel);
+  return skillElement;
+}
+
+// Add skill elements to the skill container
+['mass', 'acceleration', 'shockwave'].forEach((skillName) => {
+  skillContainer.appendChild(createSkillElement(skillName));
+});
+
+// Function to update the skill UI
+function updateSkillUI() {
+  skillContainer.querySelectorAll('button').forEach((button) => {
+    button.disabled = skills.freePoints <= 0;
+  });
+  skillPointsLabel.textContent = `Skill Points: ${skills.freePoints}`;
+}
+
+// Function to calculate the current level and free points
+function updatePlayerLevel(score) {
+  const newLevel = Math.floor(score / 10);
+  if (newLevel > skills.currentLevel) {
+    skills.freePoints += newLevel - skills.currentLevel;
+    skills.currentLevel = newLevel;
+    updateSkillUI();
+  }
+}
+
+// Function to calculate the player's adjusted attributes based on skills
+function calculatePlayerAttributes() {
+  const baseAttributes = {
+    mass: 10, // Default base mass
+    acceleration: 0.002, // Default base acceleration force
+    shockwaveRadius: 150, // Default base shockwave radius
+    shockwaveStrength: 0.15, // Default base shockwave strength
+  };
+
+  return {
+    mass: baseAttributes.mass + (skills.mass || 0) * 0.4, // Add skill points to base mass
+    acceleration: baseAttributes.acceleration + (skills.acceleration || 0) * 0.0002, // Add skill points to base acceleration
+    shockwaveRadius: baseAttributes.shockwaveRadius + (skills.shockwave || 0) * 10, // Add skill points to base radius
+    shockwaveStrength: baseAttributes.shockwaveStrength + (skills.shockwave || 0) * 0.01, // Add skill points to base strength
+  };
+}
+
+// Update the player's attributes dynamically
+function updatePlayerAttributes() {
+  const currentPlayer = players[socket.id];
+  if (!currentPlayer) return;
+
+  const attributes = calculatePlayerAttributes();
+
+  // Update the player's mass (affects size visually)
+  const playerDot = playerContainer.children.find((child) => child.playerId === socket.id);
+  if (playerDot) {
+    playerDot.scale.set(attributes.mass / 10); // Scale based on mass
+  }
+
+  // Send updated attributes to the server
+  socket.emit('updateAttributes', attributes);
+}
+
+// Adjust movement force to use the player's updated acceleration directly
+kd.W.down(() => {
+  const attributes = calculatePlayerAttributes();
+  movement.vy = -1; // Direction remains -1
+  socket.emit('updateAttributes', attributes); // Ensure updated attributes are sent to the server
+});
+kd.W.up(() => (movement.vy = 0));
+kd.S.down(() => {
+  const attributes = calculatePlayerAttributes();
+  movement.vy = 1; // Direction remains 1
+  socket.emit('updateAttributes', attributes); // Ensure updated attributes are sent to the server
+});
+kd.S.up(() => (movement.vy = 0));
+kd.A.down(() => {
+  const attributes = calculatePlayerAttributes();
+  movement.vx = -1; // Direction remains -1
+  socket.emit('updateAttributes', attributes); // Ensure updated attributes are sent to the server
+});
+kd.A.up(() => (movement.vx = 0));
+kd.D.down(() => {
+  const attributes = calculatePlayerAttributes();
+  movement.vx = 1; // Direction remains 1
+  socket.emit('updateAttributes', attributes); // Ensure updated attributes are sent to the server
+});
+kd.D.up(() => (movement.vx = 0));
+
+// Listen for skill changes and update attributes
+skillContainer.querySelectorAll('button').forEach((button) => {
+  button.addEventListener('click', updatePlayerAttributes);
+});
+
+// Handle player input
+const movement = { vx: 0, vy: 0 };
+
+// Use the global `kd` object provided by the CDN
+kd.W.down(() => (movement.vy = -1)); // Set movement direction
+kd.W.up(() => (movement.vy = 0));
+kd.S.down(() => (movement.vy = 1));
+kd.S.up(() => (movement.vy = 0));
+kd.A.down(() => (movement.vx = -1));
+kd.A.up(() => (movement.vx = 0));
+kd.D.down(() => (movement.vx = 1));
+kd.D.up(() => (movement.vx = 0));
+
 // Listen for game state updates
 socket.on('update', (state) => {
-  console.log('Rendering players and AI:', state); // Log player and AI positions
+  // console.log('Rendering players and AI:', state); // Log player and AI positions
   Object.assign(players, state); // Update players and AI (combined state)
 
   // Render players and AI
@@ -549,6 +720,9 @@ socket.on('update', (state) => {
       Name: ${currentPlayer.name || 'Player'}<br>
       Score: ${currentPlayer.score}<br>
       Position: (${Math.round(currentPlayer.x)}, ${Math.round(currentPlayer.y)})`;
+
+    // Update the player's level and free points
+    updatePlayerLevel(currentPlayer.score);
   }
 
   // Update crowns for the top three players
@@ -644,19 +818,6 @@ socket.on('shockwave', (data) => {
   createShockwaveAnimation(data.x, data.y, data.color);
 });
 
-// Handle player input
-const movement = { vx: 0, vy: 0 };
-
-// Use the global `kd` object provided by the CDN
-kd.W.down(() => (movement.vy = -2));
-kd.W.up(() => (movement.vy = 0));
-kd.S.down(() => (movement.vy = 2));
-kd.S.up(() => (movement.vy = 0));
-kd.A.down(() => (movement.vx = -2));
-kd.A.up(() => (movement.vx = 0));
-kd.D.down(() => (movement.vx = 2));
-kd.D.up(() => (movement.vx = 0));
-
 let shockwaveCooldown = 0; // Cooldown timer for the shockwave ability
 const maxShockwaveCooldown = 300; // Maximum cooldown (e.g., 5 seconds)
 
@@ -665,7 +826,13 @@ kd.SPACE.down(() => {
   if (shockwaveCooldown <= 0) {
     const currentPlayer = players[socket.id];
     if (currentPlayer) {
-      socket.emit('shockwave', { x: currentPlayer.x, y: currentPlayer.y }); // Notify the server
+      const attributes = calculatePlayerAttributes();
+      socket.emit('shockwave', {
+        x: currentPlayer.x,
+        y: currentPlayer.y,
+        radius: attributes.shockwaveRadius,
+        strength: attributes.shockwaveStrength,
+      });
       shockwaveCooldown = maxShockwaveCooldown; // Reset cooldown
     }
   }
