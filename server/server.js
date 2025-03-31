@@ -168,7 +168,7 @@ io.on('connection', (socket) => {
 
   players[socket.id] = {
     body: playerBody,
-    score: 0,
+    score: 10, // Start with 10 points
     name: '', // Placeholder for player name
     color: selectedColor.base, // Dark pastel base color
     shades: selectedColor.shades, // Light pastel shades
@@ -214,7 +214,7 @@ io.on('connection', (socket) => {
     player: {
       x: playerBody.position.x,
       y: playerBody.position.y,
-      score: 0,
+      score: 10, // Start with 10 points
       name: players[socket.id].name, // Include player name
       color: players[socket.id].color,
       shades: players[socket.id].shades,
@@ -342,8 +342,8 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
       });
       Matter.Body.setVelocity(player.body, { x: 0, y: 0 });
 
-      // Reset the player's score and mark them as just respawned
-      player.score = 0;
+      // Reset the player's score to 10 and mark them as just respawned
+      player.score = 10; // Reset to 10 points on respawn
       player.justRespawned = true;
       player.lastTouchedBy = null;
     }
