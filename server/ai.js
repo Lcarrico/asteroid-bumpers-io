@@ -85,23 +85,12 @@ class AIManager {
         }
       });
 
-      // Strongly avoid gas giants
-      let avoidanceVector = { x: 0, y: 0 };
-      gasGiants.forEach((giant) => {
-        const dx = giant.position.x - aiBody.position.x;
-        const dy = giant.position.y - aiBody.position.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        if (distance < 300) { // Avoid gas giants within a larger radius
-          const avoidFactor = 10 / (distance * distance); // Much stronger avoidance when closer
-          avoidanceVector.x -= dx * avoidFactor;
-          avoidanceVector.y -= dy * avoidFactor;
-        }
-      });
-
-      // If a player is nearby, calculate the movement vector toward the player
+      // Determine AI mode: "chase" or "wander"
+      const isChasing = nearestPlayer && nearestPlayerDistance < 1000; // Chase if a player is within 1000 units
       let movementVector = { x: 0, y: 0 };
-      if (nearestPlayer) {
+
+      if (isChasing) {
+        // Chase mode: move toward the nearest player
         const playerVector = {
           x: nearestPlayer.body.position.x - aiBody.position.x,
           y: nearestPlayer.body.position.y - aiBody.position.y,
@@ -138,7 +127,55 @@ class AIManager {
           // Reset the shockwave cooldown
           ai.shockwaveCooldown = 300; // Cooldown duration (e.g., 5 seconds)
         }
+      } else {
+        // Wander mode: circle around the center of the sector
+        const sectorCenter = {
+          x: (sectorBounds.xMin + sectorBounds.xMax) / 2,
+          y: (sectorBounds.yMin + sectorBounds.yMax) / 2,
+        };
+        const dx = aiBody.position.x - sectorCenter.x;
+        const dy = aiBody.position.y - sectorCenter.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        // Calculate a tangential vector to make the AI circle around the center
+        const tangentVector = {
+          x: -dy / distance,
+          y: dx / distance,
+        };
+
+        // Add a weight to pull the AI back into its sector if it is outside
+        let sectorPull = { x: 0, y: 0 };
+        if (
+          aiBody.position.x < sectorBounds.xMin ||
+          aiBody.position.x > sectorBounds.xMax ||
+          aiBody.position.y < sectorBounds.yMin ||
+          aiBody.position.y > sectorBounds.yMax
+        ) {
+          sectorPull = {
+            x: (sectorCenter.x - aiBody.position.x) * 0.005, // Weighted pull toward the center
+            y: (sectorCenter.y - aiBody.position.y) * 0.005,
+          };
+        }
+
+        movementVector = {
+          x: tangentVector.x + sectorPull.x,
+          y: tangentVector.y + sectorPull.y,
+        };
       }
+
+      // Strongly avoid gas giants
+      let avoidanceVector = { x: 0, y: 0 };
+      gasGiants.forEach((giant) => {
+        const dx = giant.position.x - aiBody.position.x;
+        const dy = giant.position.y - aiBody.position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance < 300) { // Avoid gas giants within a larger radius
+          const avoidFactor = 10 / (distance * distance); // Much stronger avoidance when closer
+          avoidanceVector.x -= dx * avoidFactor;
+          avoidanceVector.y -= dy * avoidFactor;
+        }
+      });
 
       // Combine the movement vector with the avoidance vector
       const combinedVector = {
@@ -154,32 +191,6 @@ class AIManager {
 
         // Apply the combined force to the AI
         Matter.Body.applyForce(aiBody, aiBody.position, combinedForce);
-      }
-
-      // Avoid walls
-      if (aiBody.position.x - 30 < 0 || aiBody.position.x + 30 > this.arenaSize.width) {
-        Matter.Body.setVelocity(aiBody, { x: -aiBody.velocity.x, y: aiBody.velocity.y });
-      }
-      if (aiBody.position.y - 30 < 0 || aiBody.position.y + 30 > this.arenaSize.height) {
-        Matter.Body.setVelocity(aiBody, { x: aiBody.velocity.x, y: -aiBody.velocity.y });
-      }
-
-      // Restrict AI movement within its sector
-      if (aiBody.position.x < sectorBounds.xMin) {
-        Matter.Body.setPosition(aiBody, { x: sectorBounds.xMin, y: aiBody.position.y });
-        Matter.Body.setVelocity(aiBody, { x: Math.abs(aiBody.velocity.x), y: aiBody.velocity.y });
-      }
-      if (aiBody.position.x > sectorBounds.xMax) {
-        Matter.Body.setPosition(aiBody, { x: sectorBounds.xMax, y: aiBody.position.y });
-        Matter.Body.setVelocity(aiBody, { x: -Math.abs(aiBody.velocity.x), y: aiBody.velocity.y });
-      }
-      if (aiBody.position.y < sectorBounds.yMin) {
-        Matter.Body.setPosition(aiBody, { x: aiBody.position.x, y: sectorBounds.yMin });
-        Matter.Body.setVelocity(aiBody, { x: aiBody.velocity.x, y: Math.abs(aiBody.velocity.y) });
-      }
-      if (aiBody.position.y > sectorBounds.yMax) {
-        Matter.Body.setPosition(aiBody, { x: aiBody.position.x, y: sectorBounds.yMax });
-        Matter.Body.setVelocity(aiBody, { x: aiBody.velocity.x, y: -Math.abs(aiBody.velocity.y) });
       }
     });
   }

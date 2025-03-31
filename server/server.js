@@ -330,9 +330,9 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
       const playerId = player.body.id;
       io.emit('playerDied', { id: playerId });
 
-      // Award a point to the last player who hit them
+      // Award all points to the last player who hit them
       if (player.lastTouchedBy && players[player.lastTouchedBy]) {
-        players[player.lastTouchedBy].score += 1;
+        players[player.lastTouchedBy].score += player.score; // Transfer all points
       }
 
       // Respawn the player
@@ -342,7 +342,8 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
       });
       Matter.Body.setVelocity(player.body, { x: 0, y: 0 });
 
-      // Mark the player as just respawned
+      // Reset the player's score and mark them as just respawned
+      player.score = 0;
       player.justRespawned = true;
       player.lastTouchedBy = null;
     }
