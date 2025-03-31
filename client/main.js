@@ -247,6 +247,81 @@ currentPlayerContainer.style.padding = '10px';
 currentPlayerContainer.style.borderRadius = '5px';
 document.body.appendChild(currentPlayerContainer);
 
+// Create a single crown graphic for the 1st place player
+const firstPlaceCrown = new PIXI.Graphics();
+firstPlaceCrown.beginFill(0xFFD700); // Gold color
+firstPlaceCrown.drawPolygon([
+  -10, 0, // Left point
+  0, -15, // Top point
+  10, 0, // Right point
+  5, 5, // Bottom-right
+  -5, 5, // Bottom-left
+]);
+firstPlaceCrown.endFill();
+cameraContainer.addChild(firstPlaceCrown); // Add the crown to the camera container
+
+// Create crowns for 2nd and 3rd place players
+const secondPlaceCrown = new PIXI.Graphics();
+secondPlaceCrown.beginFill(0xC0C0C0); // Silver color
+secondPlaceCrown.drawPolygon([
+  -10, 0, // Left point
+  0, -15, // Top point
+  10, 0, // Right point
+  5, 5, // Bottom-right
+  -5, 5, // Bottom-left
+]);
+secondPlaceCrown.endFill();
+cameraContainer.addChild(secondPlaceCrown); // Add the crown to the camera container
+
+const thirdPlaceCrown = new PIXI.Graphics();
+thirdPlaceCrown.beginFill(0xCD7F32); // Bronze color
+thirdPlaceCrown.drawPolygon([
+  -10, 0, // Left point
+  0, -15, // Top point
+  10, 0, // Right point
+  5, 5, // Bottom-right
+  -5, 5, // Bottom-left
+]);
+thirdPlaceCrown.endFill();
+cameraContainer.addChild(thirdPlaceCrown); // Add the crown to the camera container
+
+// Function to update the crowns' positions to follow the top 3 players
+function updateTopThreeCrowns() {
+  // Get the top 3 players (excluding AIs)
+  const sortedPlayers = Object.values(players)
+    .filter((p) => !p.name.startsWith('AI_')) // Exclude AIs
+    .sort((a, b) => b.score - a.score); // Sort by score in descending order
+
+  const topThree = sortedPlayers.slice(0, 3);
+
+  // Update the 1st place crown
+  if (topThree[0]) {
+    firstPlaceCrown.visible = true;
+    firstPlaceCrown.x = topThree[0].x;
+    firstPlaceCrown.y = topThree[0].y - 40;
+  } else {
+    firstPlaceCrown.visible = false;
+  }
+
+  // Update the 2nd place crown
+  if (topThree[1]) {
+    secondPlaceCrown.visible = true;
+    secondPlaceCrown.x = topThree[1].x;
+    secondPlaceCrown.y = topThree[1].y - 40;
+  } else {
+    secondPlaceCrown.visible = false;
+  }
+
+  // Update the 3rd place crown
+  if (topThree[2]) {
+    thirdPlaceCrown.visible = true;
+    thirdPlaceCrown.x = topThree[2].x;
+    thirdPlaceCrown.y = topThree[2].y - 40;
+  } else {
+    thirdPlaceCrown.visible = false;
+  }
+}
+
 // Function to create or update the shockwave cooldown bar
 function updateShockwaveBar(dot, cooldown, maxCooldown) {
   if (!dot.shockwaveBar) {
@@ -389,7 +464,14 @@ socket.on('update', (state) => {
   const sortedPlayers = Object.values(players).filter((p) => !p.name.startsWith('AI_')).sort((a, b) => b.score - a.score);
   const topThree = sortedPlayers.slice(0, 3);
   topThreeContainer.innerHTML = '<strong>Top Players:</strong><br>' +
-    topThree.map((player, index) => `${index + 1}. ${player.name || 'Player'}: ${player.score}`).join('<br>');
+    topThree.map((player, index) => {
+      let color;
+      if (index === 0) color = '#FFD700'; // Gold for 1st place
+      else if (index === 1) color = '#C0C0C0'; // Silver for 2nd place
+      else if (index === 2) color = '#CD7F32'; // Bronze for 3rd place
+
+      return `<span style="color: ${color};">${index + 1}. ${player.name || 'Player'}: ${player.score}</span>`;
+    }).join('<br>');
 
   // Update the current player's information
   const currentPlayer = players[socket.id];
@@ -399,6 +481,9 @@ socket.on('update', (state) => {
       Score: ${currentPlayer.score}<br>
       Position: (${Math.round(currentPlayer.x)}, ${Math.round(currentPlayer.y)})`;
   }
+
+  // Update crowns for the top three players
+  updateTopThreeCrowns();
 });
 
 // Listen for player and AI death (disintegration effect)
