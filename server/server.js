@@ -220,6 +220,13 @@ io.on('connection', (socket) => {
       const shockwaveRadius = 150; // Radius of the shockwave
       const pushStrength = 0.15; // Tripled strength of the push
 
+      // Broadcast the shockwave event with position and color
+      io.emit('shockwave', {
+        x: player.body.position.x,
+        y: player.body.position.y,
+        color: player.color, // Send the player's color for the shockwave
+      });
+
       Object.values(players).forEach((otherPlayer) => {
         if (otherPlayer !== player) {
           const dx = otherPlayer.body.position.x - data.x;

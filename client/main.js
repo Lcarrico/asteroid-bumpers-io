@@ -471,6 +471,32 @@ socket.on('playerDied', (data) => {
   }
 });
 
+// Function to create a shockwave animation
+function createShockwaveAnimation(x, y, color) {
+  const shockwave = new PIXI.Graphics();
+  shockwave.lineStyle(4, PIXI.utils.string2hex(color || 0xffffff), 0.8); // Use the provided color
+  shockwave.drawCircle(0, 0, 10); // Start with a small circle
+  shockwave.x = x;
+  shockwave.y = y;
+  cameraContainer.addChild(shockwave);
+
+  let scale = 1;
+  const interval = setInterval(() => {
+    scale += 0.5; // Expand the shockwave
+    shockwave.scale.set(scale);
+    shockwave.alpha -= 0.05; // Gradually fade out
+    if (shockwave.alpha <= 0) {
+      cameraContainer.removeChild(shockwave);
+      clearInterval(interval);
+    }
+  }, 16); // Run at ~60 FPS
+}
+
+// Listen for shockwave events from the server
+socket.on('shockwave', (data) => {
+  createShockwaveAnimation(data.x, data.y, data.color);
+});
+
 // Handle player input
 const movement = { vx: 0, vy: 0 };
 
@@ -487,33 +513,11 @@ kd.D.up(() => (movement.vx = 0));
 let shockwaveCooldown = 0; // Cooldown timer for the shockwave ability
 const maxShockwaveCooldown = 300; // Maximum cooldown (e.g., 5 seconds)
 
-// Function to create a shockwave effect
-function createShockwave(dot, color) {
-  const shockwave = new PIXI.Graphics();
-  shockwave.lineStyle(4, PIXI.utils.string2hex(color || 0xffffff), 0.8); // Use the player's color
-  shockwave.drawCircle(0, 0, 10); // Start with a small circle
-  shockwave.x = dot.x;
-  shockwave.y = dot.y;
-  cameraContainer.addChild(shockwave); // Add to the camera container
-
-  let shockwaveScale = 1;
-  const shockwaveInterval = setInterval(() => {
-    shockwaveScale += 0.5; // Expand the shockwave
-    shockwave.scale.set(shockwaveScale);
-    shockwave.alpha -= 0.05; // Fade out the shockwave
-    if (shockwave.alpha <= 0) {
-      cameraContainer.removeChild(shockwave);
-      clearInterval(shockwaveInterval);
-    }
-  }, 16);
-}
-
 // Listen for the spacebar to activate the shockwave
 kd.SPACE.down(() => {
   if (shockwaveCooldown <= 0) {
     const currentPlayer = players[socket.id];
     if (currentPlayer) {
-      createShockwave(currentPlayer, currentPlayer.color); // Visual effect
       socket.emit('shockwave', { x: currentPlayer.x, y: currentPlayer.y }); // Notify the server
       shockwaveCooldown = maxShockwaveCooldown; // Reset cooldown
     }
