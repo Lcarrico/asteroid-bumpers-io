@@ -381,6 +381,11 @@ socket.on('update', (state) => {
     }
   }
 
+  // Update the scoreboard // OLD LOGIC
+  // scoreboard.innerHTML = Object.entries(players)
+  //   .map(([id, player]) => `${player.name || 'Player'} (${id}): ${player.score}`)
+  //   .join('<br>');
+
   // Update the top three players' scoreboard
   const sortedPlayers = Object.values(players).sort((a, b) => b.score - a.score);
   const topThree = sortedPlayers.slice(0, 3);
@@ -533,12 +538,32 @@ kd.run(() => {
 
 const gasGiants = []; // Array to store gas giants
 
+// Function to generate a star shape
+function generateStarShape(radius, spikes, innerRadiusFactor) {
+  const points = [];
+  const angleStep = Math.PI / spikes;
+
+  for (let i = 0; i < spikes * 2; i++) {
+    const angle = i * angleStep;
+    const r = i % 2 === 0 ? radius : radius * innerRadiusFactor; // Alternate between outer and inner radius
+    const x = Math.cos(angle) * r;
+    const y = Math.sin(angle) * r;
+    points.push(x, y);
+  }
+
+  return points;
+}
+
 // Function to render gas giants
 function renderGasGiants(data) {
   data.forEach((giant) => {
     const gasGiant = new PIXI.Graphics();
     gasGiant.beginFill(0xFF4500); // Dark orange color
-    gasGiant.drawCircle(0, 0, giant.radius); // Use the radius provided by the server
+
+    // Generate and draw the star shape with more spikes and shorter tips
+    const starPoints = generateStarShape(giant.radius, giant.spikes, giant.innerRadiusFactor);
+    gasGiant.drawPolygon(starPoints);
+
     gasGiant.endFill();
     gasGiant.x = giant.x; // Set the x position
     gasGiant.y = giant.y; // Set the y position

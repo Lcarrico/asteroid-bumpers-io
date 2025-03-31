@@ -30,6 +30,22 @@ const gasGiants = []; // Array to store gas giants
 const gasGiantRadius = 200; // Radius of the gas giants
 const numGasGiants = 50; // Reduce the number of gas giants to 50
 
+// Function to generate a star shape
+function generateStarShape(radius, spikes = 5, innerRadiusFactor = 0.5) {
+  const points = [];
+  const angleStep = Math.PI / spikes;
+
+  for (let i = 0; i < spikes * 2; i++) {
+    const angle = i * angleStep;
+    const r = i % 2 === 0 ? radius : radius * innerRadiusFactor; // Alternate between outer and inner radius
+    const x = Math.cos(angle) * r;
+    const y = Math.sin(angle) * r;
+    points.push([x, y]);
+  }
+
+  return points;
+}
+
 // Function to create gas giants
 function createGasGiants() {
   const gridSize = Math.ceil(Math.sqrt(numGasGiants)); // Use Math.ceil to ensure enough grid cells
@@ -165,6 +181,8 @@ io.on('connection', (socket) => {
       x: giant.position.x,
       y: giant.position.y,
       radius: gasGiantRadius, // Include radius for rendering
+      spikes: 40, // Increase the number of spikes
+      innerRadiusFactor: 0.8, // Make the inner radius larger to widen the circle center
     })), // Send gas giants to the client
   });
 
@@ -256,6 +274,11 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
     if (player && gasGiant) {
       const playerId = player.body.id;
       io.emit('playerDied', { id: playerId });
+
+      // Award a point to the last player who hit them
+      if (player.lastTouchedBy && players[player.lastTouchedBy]) {
+        players[player.lastTouchedBy].score += 1;
+      }
 
       // Respawn the player
       Matter.Body.setPosition(player.body, {
