@@ -285,6 +285,31 @@ thirdPlaceCrown.drawPolygon([
 thirdPlaceCrown.endFill();
 cameraContainer.addChild(thirdPlaceCrown); // Add the crown to the camera container
 
+// Create arrow graphics for the top 3 players
+const directionalArrows = [
+  new PIXI.Graphics(), // Arrow for 1st place
+  new PIXI.Graphics(), // Arrow for 2nd place
+  new PIXI.Graphics(), // Arrow for 3rd place
+];
+
+// Initialize arrow styles
+directionalArrows.forEach((arrow, index) => {
+  let color;
+  if (index === 0) color = 0xFFD700; // Gold for 1st place
+  else if (index === 1) color = 0xC0C0C0; // Silver for 2nd place
+  else if (index === 2) color = 0xCD7F32; // Bronze for 3rd place
+
+  arrow.beginFill(color);
+  arrow.drawPolygon([
+    0, 0, // Tip of the arrow
+    -10, 20, // Bottom-left
+    10, 20, // Bottom-right
+  ]);
+  arrow.endFill();
+  arrow.visible = false; // Hide initially
+  app.stage.addChild(arrow); // Add to the stage
+});
+
 // Function to update the crowns' positions to follow the top 3 players
 function updateTopThreeCrowns() {
   // Get the top 3 players (excluding AIs)
@@ -320,6 +345,50 @@ function updateTopThreeCrowns() {
   } else {
     thirdPlaceCrown.visible = false;
   }
+}
+
+// Function to update directional arrows
+function updateDirectionalArrows() {
+  const currentPlayer = players[socket.id];
+  if (!currentPlayer) return;
+
+  // Get the top 3 players
+  const sortedPlayers = Object.values(players)
+    .filter((p) => !p.name.startsWith('AI_')) // Exclude AIs
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 3);
+
+  // Update each arrow
+  directionalArrows.forEach((arrow, index) => {
+    const targetPlayer = sortedPlayers[index];
+    if (!targetPlayer) {
+      arrow.visible = false; // Hide arrow if no target player
+      return;
+    }
+
+    // Calculate the relative position of the target player
+    const dx = targetPlayer.x - currentPlayer.x;
+    const dy = targetPlayer.y - currentPlayer.y;
+
+    // Check if the target player is off-screen
+    const screenX = dx + app.screen.width / 2;
+    const screenY = dy + app.screen.height / 2;
+    const isOffScreen = screenX < 0 || screenX > app.screen.width || screenY < 0 || screenY > app.screen.height;
+
+    if (isOffScreen) {
+      // Calculate the angle and position the arrow at the screen edge
+      const angle = Math.atan2(dy, dx);
+      const edgeX = Math.cos(angle) * (app.screen.width / 2 - 20); // Offset from edge
+      const edgeY = Math.sin(angle) * (app.screen.height / 2 - 20);
+
+      arrow.x = app.screen.width / 2 + edgeX;
+      arrow.y = app.screen.height / 2 + edgeY;
+      arrow.rotation = angle + Math.PI / 2; // Rotate to face the target
+      arrow.visible = true;
+    } else {
+      arrow.visible = false; // Hide arrow if the target is on-screen
+    }
+  });
 }
 
 // Function to create or update the shockwave cooldown bar
@@ -615,6 +684,7 @@ kd.run(() => {
   updateBackgroundParticles(); // Update background particles
   updateShockwaveCooldown(); // Update shockwave cooldown
   updateMinimap(); // Update the minimap
+  updateDirectionalArrows(); // Update directional arrows
   socket.emit('move', movement); // Emit movement to server
 });
 
