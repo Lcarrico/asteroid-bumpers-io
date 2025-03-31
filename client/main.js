@@ -307,53 +307,57 @@ function updateMinimap() {
 
 // Listen for game state updates
 socket.on('update', (state) => {
-  console.log('Rendering players:', state); // Log player positions
-  Object.assign(players, state);
+  console.log('Rendering players and AI:', state); // Log player and AI positions
+  Object.assign(players, state); // Update players and AI (combined state)
 
-  // Render players
-  const renderedPlayerIds = new Set(Object.keys(players));
+  // Render players and AI
+  const renderedIds = new Set(Object.keys(players));
   playerContainer.children.forEach((child) => {
-    if (!renderedPlayerIds.has(child.playerId)) {
-      playerContainer.removeChild(child); // Remove players no longer in the game
+    if (!renderedIds.has(child.playerId) && !renderedIds.has(child.aiId)) {
+      playerContainer.removeChild(child); // Remove entities no longer in the game
     }
   });
 
   for (const id in players) {
-    const player = players[id];
-    let dot = playerContainer.children.find((child) => child.playerId === id);
+    const entity = players[id];
+    let dot = playerContainer.children.find((child) => child.playerId === id || child.aiId === id);
 
     if (!dot) {
       dot = new PIXI.Graphics();
-      dot.playerId = id;
+      if (id.startsWith('ai_')) {
+        dot.aiId = id; // Mark as AI
+      } else {
+        dot.playerId = id; // Mark as player
+      }
 
-      const points = player.shape.outer.flat(); // Flatten outer shape
+      const points = entity.shape.outer.flat(); // Flatten outer shape
       dot.customPoints = points;
       playerContainer.addChild(dot);
 
-      // Set the player's position before triggering the respawn effect
-      dot.x = player.x;
-      dot.y = player.y;
+      // Set the entity's position before triggering the respawn effect
+      dot.x = entity.x;
+      dot.y = entity.y;
 
-      // Trigger respawn effect for new players
-      createRespawnEffect(dot, player.color); // Use the player's color
+      // Trigger respawn effect for new entities
+      createRespawnEffect(dot, entity.color); // Use the entity's color
     }
 
-    // Check if the player has hit the wall and respawned
-    if (player.justRespawned) {
-      dot.x = player.x; // Ensure the position is updated
-      dot.y = player.y;
-      createRespawnEffect(dot, player.color); // Use the player's color
+    // Check if the entity has hit the wall and respawned
+    if (entity.justRespawned) {
+      dot.x = entity.x; // Ensure the position is updated
+      dot.y = entity.y;
+      createRespawnEffect(dot, entity.color); // Use the entity's color
     }
 
     dot.clear();
 
     // Draw the base shape with the main color
-    dot.beginFill(PIXI.utils.string2hex(player.color));
+    dot.beginFill(PIXI.utils.string2hex(entity.color));
     dot.drawPolygon(dot.customPoints.map((coord) => coord * 1.5)); // Scale up the shape
     dot.endFill();
 
     // Add lighter and darker shades as overlays
-    const shades = player.shades || [];
+    const shades = entity.shades || [];
     shades.forEach((shade, index) => {
       dot.beginFill(PIXI.utils.string2hex(shade), 0.5); // Semi-transparent overlay
       const scale = 0.8 + index * 0.1; // Scale down for each shade
@@ -366,9 +370,9 @@ socket.on('update', (state) => {
       dot.endFill();
     });
 
-    dot.x = player.x;
-    dot.y = player.y;
-    dot.rotation = player.rotation || 0;
+    dot.x = entity.x;
+    dot.y = entity.y;
+    dot.rotation = entity.rotation || 0;
 
     // Update the shockwave cooldown bar for the current player
     if (id === socket.id) {
@@ -377,17 +381,12 @@ socket.on('update', (state) => {
 
     // Update the camera to follow the current player
     if (id === socket.id) {
-      updateCamera(player);
+      updateCamera(entity);
     }
   }
 
-  // Update the scoreboard // OLD LOGIC
-  // scoreboard.innerHTML = Object.entries(players)
-  //   .map(([id, player]) => `${player.name || 'Player'} (${id}): ${player.score}`)
-  //   .join('<br>');
-
   // Update the top three players' scoreboard
-  const sortedPlayers = Object.values(players).sort((a, b) => b.score - a.score);
+  const sortedPlayers = Object.values(players).filter((p) => !p.name.startsWith('AI_')).sort((a, b) => b.score - a.score);
   const topThree = sortedPlayers.slice(0, 3);
   topThreeContainer.innerHTML = '<strong>Top Players:</strong><br>' +
     topThree.map((player, index) => `${index + 1}. ${player.name || 'Player'}: ${player.score}`).join('<br>');
@@ -402,21 +401,21 @@ socket.on('update', (state) => {
   }
 });
 
-// Listen for playerLeft event
-socket.on('playerLeft', (data) => {
-  console.log('Player left:', data.id); // Log the player who left
-  delete players[data.id]; // Remove the player from the local state
-
-  // Remove the player's dot from the screen
-  const dot = playerContainer.children.find((child) => child.playerId === data.id);
+// Listen for player and AI death (disintegration effect)
+socket.on('playerDied', (data) => {
+  const dot = playerContainer.children.find((child) => child.playerId === data.id || child.aiId === data.id);
   if (dot) {
+    const entity = players[data.id];
+    createDisintegrationEffect(dot, entity.color); // Use the entity's color for the effect
+
+    // Remove the shockwave bar if it exists
+    if (dot.shockwaveBar) {
+      cameraContainer.removeChild(dot.shockwaveBar);
+      dot.shockwaveBar = null;
+    }
+
     playerContainer.removeChild(dot);
   }
-
-  // Update the scoreboard
-  scoreboard.innerHTML = Object.entries(players)
-    .map(([id, player]) => `${player.name || 'Player'} (${id}): ${player.score}`)
-    .join('<br>');
 });
 
 // Function to create a disintegration effect on death
@@ -454,19 +453,13 @@ function createDisintegrationEffect(dot, color) {
   }, 16);
 }
 
-// Listen for player death (disintegration effect)
-socket.on('playerDied', (data) => {
-  const dot = playerContainer.children.find((child) => child.playerId === data.id);
+// Listen for AI death (disintegration effect)
+socket.on('aiDied', (data) => {
+  const dot = playerContainer.children.find((child) => child.aiId === data.id);
   if (dot) {
-    const player = players[data.id];
-    createDisintegrationEffect(dot, player.color); // Use the player's color for the effect
+    createDisintegrationEffect(dot, data.color); // Use the AI's color for the effect
 
-    // Remove the shockwave bar if it exists
-    if (dot.shockwaveBar) {
-      cameraContainer.removeChild(dot.shockwaveBar);
-      dot.shockwaveBar = null;
-    }
-
+    // Remove the AI's dot from the screen
     playerContainer.removeChild(dot);
   }
 });

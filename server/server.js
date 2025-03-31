@@ -3,6 +3,7 @@ const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const Matter = require('matter-js');
+const AIManager = require('./ai'); // Import the AIManager
 
 const app = express();
 const server = http.createServer(app);
@@ -29,6 +30,14 @@ engine.gravity.x = 0;
 const gasGiants = []; // Array to store gas giants
 const gasGiantRadius = 200; // Radius of the gas giants
 const numGasGiants = 50; // Reduce the number of gas giants to 50
+
+const aiManager = new AIManager(world, arenaSize); // Initialize the AI manager
+
+// Spawn AI entities
+const numAI = 5; // Number of AI to spawn
+for (let i = 0; i < numAI; i++) {
+  aiManager.spawnAI(`ai_${i}`);
+}
 
 // Function to generate a star shape
 function generateStarShape(radius, spikes = 5, innerRadiusFactor = 0.5) {
@@ -272,6 +281,7 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
   pairs.forEach((pair) => {
     const bodyA = pair.bodyA;
     const bodyB = pair.bodyB;
+
     const playerA = Object.values(players).find((p) => p.body === bodyA);
     const playerB = Object.values(players).find((p) => p.body === bodyB);
     if (playerA && playerB) {
@@ -301,6 +311,14 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
       // Mark the player as just respawned
       player.justRespawned = true;
       player.lastTouchedBy = null;
+    }
+
+    // Handle AI collision with gas giants
+    const ai = Object.entries(aiManager.ais).find(([_, ai]) => ai.body === bodyA || ai.body === bodyB);
+    if (ai && gasGiant) {
+      const [aiId] = ai; // Extract the AI ID
+      io.emit('aiDied', { id: aiId, x: ai[1].body.position.x, y: ai[1].body.position.y, color: ai[1].color });
+      aiManager.handleAIDeath(aiId);
     }
   });
 });
@@ -361,9 +379,25 @@ setInterval(() => {
     }
   }
 
-  io.emit(
-    'update',
-    Object.fromEntries(
+  // Update AI movement
+  aiManager.updateAIMovement();
+
+  // Handle AI death and respawn
+  Object.entries(aiManager.ais).forEach(([id, ai]) => {
+    const { x, y } = ai.body.position;
+
+    // Check if the AI has crossed the boundaries
+    if (x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height) {
+      aiManager.handleAIDeath(id);
+    }
+  });
+
+  // Reset respawn flags for AIs
+  aiManager.resetRespawnFlags();
+
+  // Combine players and AI into a single object for the update
+  const combinedState = {
+    ...Object.fromEntries(
       Object.entries(players).map(([id, player]) => [
         id,
         {
@@ -375,11 +409,14 @@ setInterval(() => {
           shades: player.shades,
           rotation: player.body.angle,
           shape: player.shape,
-          justRespawned: player.justRespawned, // Include respawn flag
+          justRespawned: player.justRespawned,
         },
       ])
-    )
-  );
+    ),
+    ...aiManager.getAIAsPlayers(), // Add AI as players
+  };
+
+  io.emit('update', combinedState);
 }, 1000 / 60);
 
 server.listen(3000, () => console.log('Server running on http://localhost:3000'));
