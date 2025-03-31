@@ -1,33 +1,58 @@
-// Initialize PixiJS
+// Initialize PixiJS with dynamic dimensions
 const app = new PIXI.Application({
-  view: document.getElementById('game-canvas'), // Ensure this matches the canvas ID in index.html
-  width: 1000,
-  height: 800,
+  view: document.getElementById('game-canvas'),
+  resizeTo: window, // Automatically resize to the window
   backgroundColor: 0x000000,
-  antialias: true, // smooth edges
+  antialias: true,
 });
 
-// Adjust the arena size to remain 800x600
-const arenaSize = { width: 1000, height: 800 };
+// Define the game world size
+const worldSize = { width: 10000, height: 10000 };
 
-// Use the global `io` and `kd` objects provided by the CDNs
-const socket = io('http://192.168.0.185:3000'); // Replace with your server's IP address
+// Create a container for the game world
+const worldContainer = new PIXI.Container();
+app.stage.addChild(worldContainer);
 
-const players = {};
+// Adjust the arena size dynamically to match the world size
+const arenaSize = { width: worldSize.width, height: worldSize.height };
+
+// Create a camera container to follow the player
+const cameraContainer = new PIXI.Container();
+worldContainer.addChild(cameraContainer);
 
 // Create a container for background particles
 const backgroundParticleContainer = new PIXI.Container();
-app.stage.addChildAt(backgroundParticleContainer, 0); // Add behind everything else
+cameraContainer.addChild(backgroundParticleContainer);
 
-// Function to create background particles
+// Create a container for players
+const playerContainer = new PIXI.Container();
+cameraContainer.addChild(playerContainer);
+
+// Create a container for the minimap
+const minimapContainer = new PIXI.Container();
+minimapContainer.position.set(10, app.screen.height - 210); // Bottom-left corner
+app.stage.addChild(minimapContainer);
+
+// Create the minimap background
+const minimapBackground = new PIXI.Graphics();
+minimapBackground.beginFill(0x000000, 0.8); // Semi-transparent black
+minimapBackground.drawRect(0, 0, 200, 200); // Minimap size
+minimapBackground.endFill();
+minimapContainer.addChild(minimapBackground);
+
+// Create a container for minimap elements
+const minimapElements = new PIXI.Container();
+minimapContainer.addChild(minimapElements);
+
+// Function to create background particles (stars)
 function createBackgroundParticles() {
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 2000; i++) { // Increase the number of stars to 2000
     const particle = new PIXI.Graphics();
     particle.beginFill(0xffffff, Math.random() * 0.5 + 0.3); // Semi-transparent white particles
     particle.drawCircle(0, 0, Math.random() * 2 + 1); // Random particle size
     particle.endFill();
-    particle.x = Math.random() * arenaSize.width;
-    particle.y = Math.random() * arenaSize.height;
+    particle.x = Math.random() * worldSize.width;
+    particle.y = Math.random() * worldSize.height;
     particle.vx = (Math.random() - 0.5) * 0.5; // Slow random velocity
     particle.vy = (Math.random() - 0.5) * 0.5;
     backgroundParticleContainer.addChild(particle);
@@ -40,20 +65,33 @@ function updateBackgroundParticles() {
     particle.x += particle.vx;
     particle.y += particle.vy;
 
-    // Wrap particles around the edges of the canvas
-    if (particle.x < 0) particle.x = arenaSize.width;
-    if (particle.x > arenaSize.width) particle.x = 0;
-    if (particle.y < 0) particle.y = arenaSize.height;
-    if (particle.y > arenaSize.height) particle.y = 0;
+    // Wrap particles around the edges of the world
+    if (particle.x < 0) particle.x = worldSize.width;
+    if (particle.x > worldSize.width) particle.x = 0;
+    if (particle.y < 0) particle.y = worldSize.height;
+    if (particle.y > worldSize.height) particle.y = 0;
   });
 }
 
 // Initialize background particles
 createBackgroundParticles();
 
-// Create a container for players
-const playerContainer = new PIXI.Container();
-app.stage.addChild(playerContainer);
+// Use the global `io` and `kd` objects provided by the CDNs
+const socket = io('http://192.168.0.185:3000'); // Replace with your server's IP address
+
+const players = {};
+
+// Function to update the camera position
+function updateCamera(player) {
+  if (player) {
+    cameraContainer.x = -player.x + app.screen.width / 2;
+    cameraContainer.y = -player.y + app.screen.height / 2;
+
+    // Clamp the camera to the world bounds
+    cameraContainer.x = Math.min(0, Math.max(cameraContainer.x, -worldSize.width + app.screen.width));
+    cameraContainer.y = Math.min(0, Math.max(cameraContainer.y, -worldSize.height + app.screen.height));
+  }
+}
 
 // Create a scoreboard
 const scoreboard = document.getElementById('scoreboard');
@@ -114,6 +152,11 @@ socket.on('init', (data) => {
   console.log('Received init event:', data); // Log the initial game state
   Object.assign(players, data.players); // Ensure players are being initialized
   Object.assign(arenaSize, data.arenaSize);
+
+  // Render gas giants
+  if (data.gasGiants) {
+    renderGasGiants(data.gasGiants); // Ensure gas giants are rendered
+  }
 });
 
 // Function to create a disintegrating effect
@@ -131,7 +174,7 @@ function createDisintegratingEffect(dot, color) {
     particle.vy = (Math.random() - 0.5) * 5;
     particle.alpha = 1;
     particles.push(particle);
-    app.stage.addChild(particle);
+    cameraContainer.addChild(particle); // Add to the camera container
   }
 
   // Animate particles
@@ -141,7 +184,7 @@ function createDisintegratingEffect(dot, color) {
       particle.y += particle.vy;
       particle.alpha -= 0.05; // Fade out
       if (particle.alpha <= 0) {
-        app.stage.removeChild(particle);
+        cameraContainer.removeChild(particle);
         particles.splice(index, 1);
       }
     });
@@ -158,11 +201,11 @@ function createRespawnEffect(dot, color) {
   respawnCircle.drawCircle(0, 0, 100); // Larger initial circle
   respawnCircle.endFill();
 
-  // Set the position to the player's location before adding to the stage
+  // Set the position to the player's location before adding to the camera container
   respawnCircle.x = dot.x;
   respawnCircle.y = dot.y;
 
-  app.stage.addChild(respawnCircle);
+  cameraContainer.addChild(respawnCircle); // Add to the camera container
 
   // Animate shrinking circle
   const respawnInterval = setInterval(() => {
@@ -172,7 +215,7 @@ function createRespawnEffect(dot, color) {
     respawnCircle.scale.y -= 0.1;
     respawnCircle.alpha -= 0.05; // Fade out
     if (respawnCircle.alpha <= 0) {
-      app.stage.removeChild(respawnCircle);
+      cameraContainer.removeChild(respawnCircle);
       clearInterval(respawnInterval);
     }
   }, 16);
@@ -204,6 +247,64 @@ currentPlayerContainer.style.padding = '10px';
 currentPlayerContainer.style.borderRadius = '5px';
 document.body.appendChild(currentPlayerContainer);
 
+// Function to create or update the shockwave cooldown bar
+function updateShockwaveBar(dot, cooldown, maxCooldown) {
+  if (!dot.shockwaveBar) {
+    // Create the bar if it doesn't exist
+    dot.shockwaveBar = new PIXI.Graphics();
+    cameraContainer.addChild(dot.shockwaveBar); // Add to the camera container
+  }
+
+  const barWidth = 40; // Width of the bar
+  const barHeight = 5; // Height of the bar
+  const progress = Math.max(0, 1 - cooldown / maxCooldown); // Calculate progress (0 to 1)
+
+  dot.shockwaveBar.clear();
+  dot.shockwaveBar.beginFill(0x555555); // Background color (gray)
+  dot.shockwaveBar.drawRect(-barWidth / 2, 35, barWidth, barHeight); // Background bar
+  dot.shockwaveBar.endFill();
+
+  dot.shockwaveBar.beginFill(0x00ff00); // Foreground color (green)
+  dot.shockwaveBar.drawRect(-barWidth / 2, 35, barWidth * progress, barHeight); // Progress bar
+  dot.shockwaveBar.endFill();
+
+  // Position the bar relative to the player's position in the world
+  dot.shockwaveBar.x = dot.x;
+  dot.shockwaveBar.y = dot.y;
+}
+
+// Function to update the minimap
+function updateMinimap() {
+  minimapElements.removeChildren(); // Clear previous elements
+
+  // Scale factor to fit the world into the minimap
+  const scaleX = 200 / worldSize.width;
+  const scaleY = 200 / worldSize.height;
+
+  // Render other players on the minimap
+  Object.values(players).forEach((player) => {
+    const playerDot = new PIXI.Graphics();
+    playerDot.beginFill(0xFF0000); // Red for other players
+    playerDot.drawCircle(0, 0, 3); // Small dot for players
+    playerDot.endFill();
+    playerDot.x = player.x * scaleX;
+    playerDot.y = player.y * scaleY;
+    minimapElements.addChild(playerDot);
+  });
+
+  // Render the current player on the minimap
+  const currentPlayer = players[socket.id];
+  if (currentPlayer) {
+    const currentPlayerDot = new PIXI.Graphics();
+    currentPlayerDot.beginFill(0x00FF00); // Green for the current player
+    currentPlayerDot.drawCircle(0, 0, 5); // Slightly larger dot for the current player
+    currentPlayerDot.endFill();
+    currentPlayerDot.x = currentPlayer.x * scaleX;
+    currentPlayerDot.y = currentPlayer.y * scaleY;
+    minimapElements.addChild(currentPlayerDot);
+  }
+}
+
 // Listen for game state updates
 socket.on('update', (state) => {
   console.log('Rendering players:', state); // Log player positions
@@ -220,11 +321,11 @@ socket.on('update', (state) => {
   for (const id in players) {
     const player = players[id];
     let dot = playerContainer.children.find((child) => child.playerId === id);
-  
+
     if (!dot) {
       dot = new PIXI.Graphics();
       dot.playerId = id;
-  
+
       const points = player.shape.outer.flat(); // Flatten outer shape
       dot.customPoints = points;
       playerContainer.addChild(dot);
@@ -243,14 +344,14 @@ socket.on('update', (state) => {
       dot.y = player.y;
       createRespawnEffect(dot, player.color); // Use the player's color
     }
-  
+
     dot.clear();
-  
+
     // Draw the base shape with the main color
     dot.beginFill(PIXI.utils.string2hex(player.color));
     dot.drawPolygon(dot.customPoints.map((coord) => coord * 1.5)); // Scale up the shape
     dot.endFill();
-  
+
     // Add lighter and darker shades as overlays
     const shades = player.shades || [];
     shades.forEach((shade, index) => {
@@ -264,10 +365,20 @@ socket.on('update', (state) => {
       dot.drawPolygon(scaledPoints);
       dot.endFill();
     });
-  
+
     dot.x = player.x;
     dot.y = player.y;
     dot.rotation = player.rotation || 0;
+
+    // Update the shockwave cooldown bar for the current player
+    if (id === socket.id) {
+      updateShockwaveBar(dot, shockwaveCooldown, maxShockwaveCooldown);
+    }
+
+    // Update the camera to follow the current player
+    if (id === socket.id) {
+      updateCamera(player);
+    }
   }
 
   // Update the top three players' scoreboard
@@ -318,7 +429,7 @@ function createDisintegrationEffect(dot, color) {
     particle.vy = (Math.random() - 0.5) * 5;
     particle.alpha = 1;
     particles.push(particle);
-    app.stage.addChild(particle);
+    cameraContainer.addChild(particle); // Add to the camera container
   }
 
   // Animate particles
@@ -328,7 +439,7 @@ function createDisintegrationEffect(dot, color) {
       particle.y += particle.vy;
       particle.alpha -= 0.05; // Fade out
       if (particle.alpha <= 0) {
-        app.stage.removeChild(particle);
+        cameraContainer.removeChild(particle);
         particles.splice(index, 1);
       }
     });
@@ -344,6 +455,13 @@ socket.on('playerDied', (data) => {
   if (dot) {
     const player = players[data.id];
     createDisintegrationEffect(dot, player.color); // Use the player's color for the effect
+
+    // Remove the shockwave bar if it exists
+    if (dot.shockwaveBar) {
+      cameraContainer.removeChild(dot.shockwaveBar);
+      dot.shockwaveBar = null;
+    }
+
     playerContainer.removeChild(dot);
   }
 });
@@ -361,8 +479,70 @@ kd.A.up(() => (movement.vx = 0));
 kd.D.down(() => (movement.vx = 2));
 kd.D.up(() => (movement.vx = 0));
 
+let shockwaveCooldown = 0; // Cooldown timer for the shockwave ability
+const maxShockwaveCooldown = 300; // Maximum cooldown (e.g., 5 seconds)
+
+// Function to create a shockwave effect
+function createShockwave(dot, color) {
+  const shockwave = new PIXI.Graphics();
+  shockwave.lineStyle(4, PIXI.utils.string2hex(color || 0xffffff), 0.8); // Use the player's color
+  shockwave.drawCircle(0, 0, 10); // Start with a small circle
+  shockwave.x = dot.x;
+  shockwave.y = dot.y;
+  cameraContainer.addChild(shockwave); // Add to the camera container
+
+  let shockwaveScale = 1;
+  const shockwaveInterval = setInterval(() => {
+    shockwaveScale += 0.5; // Expand the shockwave
+    shockwave.scale.set(shockwaveScale);
+    shockwave.alpha -= 0.05; // Fade out the shockwave
+    if (shockwave.alpha <= 0) {
+      cameraContainer.removeChild(shockwave);
+      clearInterval(shockwaveInterval);
+    }
+  }, 16);
+}
+
+// Listen for the spacebar to activate the shockwave
+kd.SPACE.down(() => {
+  if (shockwaveCooldown <= 0) {
+    const currentPlayer = players[socket.id];
+    if (currentPlayer) {
+      createShockwave(currentPlayer, currentPlayer.color); // Visual effect
+      socket.emit('shockwave', { x: currentPlayer.x, y: currentPlayer.y }); // Notify the server
+      shockwaveCooldown = maxShockwaveCooldown; // Reset cooldown
+    }
+  }
+});
+
+// Update the cooldown timer
+function updateShockwaveCooldown() {
+  if (shockwaveCooldown > 0) {
+    shockwaveCooldown -= 1;
+  }
+}
+
+// Add cooldown update to the game loop
 kd.run(() => {
   kd.tick();
   updateBackgroundParticles(); // Update background particles
+  updateShockwaveCooldown(); // Update shockwave cooldown
+  updateMinimap(); // Update the minimap
   socket.emit('move', movement); // Emit movement to server
 });
+
+const gasGiants = []; // Array to store gas giants
+
+// Function to render gas giants
+function renderGasGiants(data) {
+  data.forEach((giant) => {
+    const gasGiant = new PIXI.Graphics();
+    gasGiant.beginFill(0xFF4500); // Dark orange color
+    gasGiant.drawCircle(0, 0, giant.radius); // Use the radius provided by the server
+    gasGiant.endFill();
+    gasGiant.x = giant.x; // Set the x position
+    gasGiant.y = giant.y; // Set the y position
+    cameraContainer.addChild(gasGiant); // Add to the camera container for rendering
+    gasGiants.push(gasGiant); // Store the gas giant for future reference
+  });
+}

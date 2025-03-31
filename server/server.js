@@ -17,7 +17,7 @@ app.use(cors());
 app.use(express.static('../client'));
 
 const players = {};
-const arenaSize = { width: 1000, height: 800 };
+const arenaSize = { width: 10000, height: 10000 }; // Update the arena size to 10,000x10,000
 const dotRadius = 30; // Increase player size
 const maxScore = 5;
 
@@ -25,6 +25,41 @@ const engine = Matter.Engine.create();
 const world = engine.world;
 engine.gravity.y = 0;
 engine.gravity.x = 0;
+
+const gasGiants = []; // Array to store gas giants
+const gasGiantRadius = 200; // Radius of the gas giants
+const numGasGiants = 50; // Reduce the number of gas giants to 50
+
+// Function to create gas giants
+function createGasGiants() {
+  const gridSize = Math.floor(Math.sqrt(numGasGiants)); // Use Math.floor to avoid overshooting the grid
+  const spacingX = arenaSize.width / gridSize;
+  const spacingY = arenaSize.height / gridSize; // Use full height for spacing
+
+  for (let i = 0; i < numGasGiants; i++) {
+    const row = Math.floor(i / gridSize);
+    const col = i % gridSize;
+
+    const x = col * spacingX + Math.random() * spacingX * 0.5; // Add random offset
+    const y = row * spacingY + Math.random() * spacingY * 0.5; // Add random offset
+
+    // Ensure gas giants are within the arena bounds
+    const clampedX = Math.min(Math.max(x, gasGiantRadius), arenaSize.width - gasGiantRadius);
+    const clampedY = Math.min(Math.max(y, gasGiantRadius), arenaSize.height - gasGiantRadius);
+
+    const gasGiant = Matter.Bodies.circle(
+      clampedX,
+      clampedY,
+      gasGiantRadius,
+      { isStatic: true, render: { fillStyle: '#FF4500' } } // Dark orange color
+    );
+    Matter.World.add(world, gasGiant);
+    gasGiants.push(gasGiant);
+  }
+}
+
+// Initialize gas giants
+createGasGiants();
 
 function generateAsteroidShape(radius = 20, segments = 12) {
   const shape = [];
@@ -110,6 +145,11 @@ io.on('connection', (socket) => {
       ])
     ),
     arenaSize,
+    gasGiants: gasGiants.map((giant) => ({
+      x: giant.position.x,
+      y: giant.position.y,
+      radius: gasGiantRadius, // Include radius for rendering
+    })), // Send gas giants to the client
   });
 
   socket.broadcast.emit('playerJoined', {
@@ -140,6 +180,37 @@ io.on('connection', (socket) => {
     }
   });
 
+  socket.on('shockwave', (data) => {
+    const player = players[socket.id];
+    if (player) {
+      const shockwaveRadius = 150; // Radius of the shockwave
+      const pushStrength = 0.15; // Tripled strength of the push
+
+      Object.values(players).forEach((otherPlayer) => {
+        if (otherPlayer !== player) {
+          const dx = otherPlayer.body.position.x - data.x;
+          const dy = otherPlayer.body.position.y - data.y;
+          const distance = Math.sqrt(dx * dx + dy * dy);
+
+          if (distance > 0 && distance <= shockwaveRadius) {
+            const pushForce = {
+              x: (dx / distance) * pushStrength,
+              y: (dy / distance) * pushStrength,
+            };
+            Matter.Body.applyForce(otherPlayer.body, otherPlayer.body.position, pushForce);
+          }
+        }
+      });
+    }
+  });
+
+  // Handle arena resizing
+  socket.on('resizeArena', (newArenaSize) => {
+    arenaSize.width = newArenaSize.width;
+    arenaSize.height = newArenaSize.height;
+    console.log(`Arena resized to: ${arenaSize.width}x${arenaSize.height}`);
+  });
+
   socket.on('disconnect', () => {
     console.log('A player disconnected:', socket.id);
     const player = players[socket.id];
@@ -161,6 +232,25 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
     if (playerA && playerB) {
       playerA.lastTouchedBy = bodyB.id;
       playerB.lastTouchedBy = bodyA.id;
+    }
+
+    const player = Object.values(players).find((p) => p.body === bodyA || p.body === bodyB);
+    const gasGiant = gasGiants.find((giant) => giant === bodyA || giant === bodyB);
+
+    if (player && gasGiant) {
+      const playerId = player.body.id;
+      io.emit('playerDied', { id: playerId });
+
+      // Respawn the player
+      Matter.Body.setPosition(player.body, {
+        x: Math.random() * arenaSize.width,
+        y: Math.random() * arenaSize.height,
+      });
+      Matter.Body.setVelocity(player.body, { x: 0, y: 0 });
+
+      // Mark the player as just respawned
+      player.justRespawned = true;
+      player.lastTouchedBy = null;
     }
   });
 });
