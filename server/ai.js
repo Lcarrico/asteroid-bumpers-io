@@ -21,13 +21,13 @@ class AIManager {
   }
 
   // Function to spawn a new AI
-  spawnAI(id) {
+  spawnAI(id, sectorBounds) {
     const dotRadius = 30; // AI size
     const pastelGrey = '#B0B0B0'; // Pastel grey color
 
     const aiBody = Matter.Bodies.circle(
-      Math.random() * this.arenaSize.width,
-      Math.random() * this.arenaSize.height,
+      Math.random() * (sectorBounds.xMax - sectorBounds.xMin) + sectorBounds.xMin,
+      Math.random() * (sectorBounds.yMax - sectorBounds.yMin) + sectorBounds.yMin,
       dotRadius,
       {
         restitution: 0.9,
@@ -49,15 +49,23 @@ class AIManager {
       shape: this.generatePolygonShape(),
       lastTouchedBy: null,
       justRespawned: false,
+      sectorBounds, // Store the sector bounds for this AI
+      shockwaveCooldown: 0, // Cooldown timer for the shockwave
     };
 
     return this.ais[id];
   }
 
-  // Function to update AI movement to prioritize ramming players into the nearest gas giant while avoiding walls and gas giants
+  // Function to update AI movement to avoid gas giants while following the player
   updateAIMovement(players, gasGiants, io) {
     Object.values(this.ais).forEach((ai) => {
       const aiBody = ai.body;
+      const { sectorBounds } = ai;
+
+      // Decrease the shockwave cooldown
+      if (ai.shockwaveCooldown > 0) {
+        ai.shockwaveCooldown -= 1;
+      }
 
       // Find the nearest player
       let nearestPlayer = null;
@@ -70,51 +78,42 @@ class AIManager {
           nearestPlayer = player;
           nearestPlayerDistance = distance;
         }
+
+        // Update the lastTouchedBy field if the player is close enough
+        if (distance < 50) { // Example threshold for "touching"
+          ai.lastTouchedBy = player.body.id;
+        }
       });
 
-      // Find the nearest gas giant
-      let nearestGasGiant = null;
-      let nearestGasGiantDistance = Infinity;
+      // Strongly avoid gas giants
+      let avoidanceVector = { x: 0, y: 0 };
       gasGiants.forEach((giant) => {
         const dx = giant.position.x - aiBody.position.x;
         const dy = giant.position.y - aiBody.position.y;
         const distance = Math.sqrt(dx * dx + dy * dy);
-        if (distance < nearestGasGiantDistance) {
-          nearestGasGiant = giant;
-          nearestGasGiantDistance = distance;
+
+        if (distance < 300) { // Avoid gas giants within a larger radius
+          const avoidFactor = 10 / (distance * distance); // Much stronger avoidance when closer
+          avoidanceVector.x -= dx * avoidFactor;
+          avoidanceVector.y -= dy * avoidFactor;
         }
       });
 
+      // If a player is nearby, calculate the movement vector toward the player
+      let movementVector = { x: 0, y: 0 };
       if (nearestPlayer) {
-        // Calculate the vector to push the player toward the gas giant
-        if (nearestGasGiant) {
-          const playerToGiantVector = {
-            x: nearestGasGiant.position.x - nearestPlayer.body.position.x,
-            y: nearestGasGiant.position.y - nearestPlayer.body.position.y,
-          };
-          const magnitude = Math.sqrt(playerToGiantVector.x ** 2 + playerToGiantVector.y ** 2);
-          const normalizedVector = {
-            x: playerToGiantVector.x / magnitude,
-            y: playerToGiantVector.y / magnitude,
-          };
+        const playerVector = {
+          x: nearestPlayer.body.position.x - aiBody.position.x,
+          y: nearestPlayer.body.position.y - aiBody.position.y,
+        };
+        const playerDistance = Math.sqrt(playerVector.x ** 2 + playerVector.y ** 2);
+        movementVector = {
+          x: playerVector.x / playerDistance,
+          y: playerVector.y / playerDistance,
+        };
 
-          // Calculate the force to apply to the AI to intercept the player
-          const interceptVector = {
-            x: nearestPlayer.body.position.x - aiBody.position.x + normalizedVector.x * 100,
-            y: nearestPlayer.body.position.y - aiBody.position.y + normalizedVector.y * 100,
-          };
-          const interceptMagnitude = Math.sqrt(interceptVector.x ** 2 + interceptVector.y ** 2);
-          const interceptForce = {
-            x: (interceptVector.x / interceptMagnitude) * 0.0005,
-            y: (interceptVector.y / interceptMagnitude) * 0.0005,
-          };
-
-          // Apply the force to the AI
-          Matter.Body.applyForce(aiBody, aiBody.position, interceptForce);
-        }
-
-        // Use shockwave if near the player
-        if (nearestPlayerDistance < 150) {
+        // Use shockwave if near the player and cooldown is 0
+        if (nearestPlayerDistance < 150 && ai.shockwaveCooldown <= 0) {
           io.emit('shockwave', {
             x: aiBody.position.x,
             y: aiBody.position.y,
@@ -135,36 +134,26 @@ class AIManager {
               Matter.Body.applyForce(player.body, player.body.position, pushForce);
             }
           });
+
+          // Reset the shockwave cooldown
+          ai.shockwaveCooldown = 300; // Cooldown duration (e.g., 5 seconds)
         }
       }
 
-      // Avoid gas giants by circling around them
-      if (nearestGasGiant && nearestGasGiantDistance < 300) {
-        const dx = nearestGasGiant.position.x - aiBody.position.x;
-        const dy = nearestGasGiant.position.y - aiBody.position.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
+      // Combine the movement vector with the avoidance vector
+      const combinedVector = {
+        x: movementVector.x + avoidanceVector.x,
+        y: movementVector.y + avoidanceVector.y,
+      };
+      const combinedMagnitude = Math.sqrt(combinedVector.x ** 2 + combinedVector.y ** 2);
+      if (combinedMagnitude > 0) {
+        const combinedForce = {
+          x: (combinedVector.x / combinedMagnitude) * 0.0005,
+          y: (combinedVector.y / combinedMagnitude) * 0.0005,
+        };
 
-        if (distance < 200) {
-          // Move away from the gas giant if too close
-          const avoidVector = {
-            x: -dx / distance,
-            y: -dy / distance,
-          };
-          Matter.Body.applyForce(aiBody, aiBody.position, {
-            x: avoidVector.x * 0.001,
-            y: avoidVector.y * 0.001,
-          });
-        } else {
-          // Circle around the gas giant
-          const tangentVector = {
-            x: -dy / distance,
-            y: dx / distance,
-          };
-          Matter.Body.applyForce(aiBody, aiBody.position, {
-            x: tangentVector.x * 0.0005,
-            y: tangentVector.y * 0.0005,
-          });
-        }
+        // Apply the combined force to the AI
+        Matter.Body.applyForce(aiBody, aiBody.position, combinedForce);
       }
 
       // Avoid walls
@@ -173,6 +162,24 @@ class AIManager {
       }
       if (aiBody.position.y - 30 < 0 || aiBody.position.y + 30 > this.arenaSize.height) {
         Matter.Body.setVelocity(aiBody, { x: aiBody.velocity.x, y: -aiBody.velocity.y });
+      }
+
+      // Restrict AI movement within its sector
+      if (aiBody.position.x < sectorBounds.xMin) {
+        Matter.Body.setPosition(aiBody, { x: sectorBounds.xMin, y: aiBody.position.y });
+        Matter.Body.setVelocity(aiBody, { x: Math.abs(aiBody.velocity.x), y: aiBody.velocity.y });
+      }
+      if (aiBody.position.x > sectorBounds.xMax) {
+        Matter.Body.setPosition(aiBody, { x: sectorBounds.xMax, y: aiBody.position.y });
+        Matter.Body.setVelocity(aiBody, { x: -Math.abs(aiBody.velocity.x), y: aiBody.velocity.y });
+      }
+      if (aiBody.position.y < sectorBounds.yMin) {
+        Matter.Body.setPosition(aiBody, { x: aiBody.position.x, y: sectorBounds.yMin });
+        Matter.Body.setVelocity(aiBody, { x: aiBody.velocity.x, y: Math.abs(aiBody.velocity.y) });
+      }
+      if (aiBody.position.y > sectorBounds.yMax) {
+        Matter.Body.setPosition(aiBody, { x: aiBody.position.x, y: sectorBounds.yMax });
+        Matter.Body.setVelocity(aiBody, { x: aiBody.velocity.x, y: -Math.abs(aiBody.velocity.y) });
       }
     });
   }
@@ -184,10 +191,11 @@ class AIManager {
       // Emit AI death event (optional, if needed for client-side effects)
       console.log(`AI ${aiId} died and is respawning.`);
 
-      // Respawn the AI at a random position
+      // Respawn the AI at a random position within its sector
+      const { sectorBounds } = ai;
       Matter.Body.setPosition(ai.body, {
-        x: Math.random() * this.arenaSize.width,
-        y: Math.random() * this.arenaSize.height,
+        x: Math.random() * (sectorBounds.xMax - sectorBounds.xMin) + sectorBounds.xMin,
+        y: Math.random() * (sectorBounds.yMax - sectorBounds.yMin) + sectorBounds.yMin,
       });
       Matter.Body.setVelocity(ai.body, { x: 0, y: 0 });
 

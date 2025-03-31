@@ -33,10 +33,24 @@ const numGasGiants = 50; // Reduce the number of gas giants to 50
 
 const aiManager = new AIManager(world, arenaSize); // Initialize the AI manager
 
-// Spawn AI entities
-const numAI = 5; // Number of AI to spawn
+const numAI = 16; // Number of AI to spawn
+const sectors = Math.ceil(Math.sqrt(numAI)); // Divide the arena into a grid of sectors
+const sectorWidth = arenaSize.width / sectors;
+const sectorHeight = arenaSize.height / sectors;
+
+// Spawn AI entities and assign them to sectors
 for (let i = 0; i < numAI; i++) {
-  aiManager.spawnAI(`ai_${i}`);
+  const row = Math.floor(i / sectors);
+  const col = i % sectors;
+
+  const sectorBounds = {
+    xMin: col * sectorWidth,
+    xMax: (col + 1) * sectorWidth,
+    yMin: row * sectorHeight,
+    yMax: (row + 1) * sectorHeight,
+  };
+
+  aiManager.spawnAI(`ai_${i}`, sectorBounds);
 }
 
 // Function to generate a star shape
@@ -236,6 +250,7 @@ io.on('connection', (socket) => {
         color: player.color, // Send the player's color for the shockwave
       });
 
+      // Push other players
       Object.values(players).forEach((otherPlayer) => {
         if (otherPlayer !== player) {
           const dx = otherPlayer.body.position.x - player.body.position.x;
@@ -253,6 +268,25 @@ io.on('connection', (socket) => {
             // Mark the other player as touched by the shockwave's owner
             otherPlayer.lastTouchedBy = socket.id;
           }
+        }
+      });
+
+      // Push AI entities
+      Object.values(aiManager.ais).forEach((ai) => {
+        const dx = ai.body.position.x - player.body.position.x;
+        const dy = ai.body.position.y - player.body.position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance > 0 && distance <= shockwaveRadius) {
+          // Apply force to the AI
+          const pushForce = {
+            x: (dx / distance) * pushStrength,
+            y: (dy / distance) * pushStrength,
+          };
+          Matter.Body.applyForce(ai.body, ai.body.position, pushForce);
+
+          // Mark the AI as touched by the shockwave's owner
+          ai.lastTouchedBy = socket.id;
         }
       });
     }
@@ -317,8 +351,30 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
     const ai = Object.entries(aiManager.ais).find(([_, ai]) => ai.body === bodyA || ai.body === bodyB);
     if (ai && gasGiant) {
       const [aiId] = ai; // Extract the AI ID
+
+      // Award a point to the last player who touched the AI
+      if (ai[1].lastTouchedBy && players[ai[1].lastTouchedBy]) {
+        players[ai[1].lastTouchedBy].score += 1;
+      }
+
       io.emit('aiDied', { id: aiId, x: ai[1].body.position.x, y: ai[1].body.position.y, color: ai[1].color });
       aiManager.handleAIDeath(aiId);
+    }
+
+    // Handle AI collision with walls
+    if (ai) {
+      const { x, y } = ai[1].body.position;
+      if (x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height) {
+        const [aiId] = ai; // Extract the AI ID
+
+        // Award a point to the last player who touched the AI
+        if (ai[1].lastTouchedBy && players[ai[1].lastTouchedBy]) {
+          players[ai[1].lastTouchedBy].score += 1;
+        }
+
+        io.emit('aiDied', { id: aiId, x: ai[1].body.position.x, y: ai[1].body.position.y, color: ai[1].color });
+        aiManager.handleAIDeath(aiId);
+      }
     }
   });
 });
