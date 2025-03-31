@@ -32,24 +32,40 @@ const numGasGiants = 50; // Reduce the number of gas giants to 50
 
 // Function to create gas giants
 function createGasGiants() {
-  const gridSize = Math.floor(Math.sqrt(numGasGiants)); // Use Math.floor to avoid overshooting the grid
+  const gridSize = Math.ceil(Math.sqrt(numGasGiants)); // Use Math.ceil to ensure enough grid cells
   const spacingX = arenaSize.width / gridSize;
-  const spacingY = arenaSize.height / gridSize; // Use full height for spacing
+  const spacingY = arenaSize.height / gridSize;
 
   for (let i = 0; i < numGasGiants; i++) {
-    const row = Math.floor(i / gridSize);
-    const col = i % gridSize;
+    let validPosition = false;
+    let x, y;
 
-    const x = col * spacingX + Math.random() * spacingX * 0.5; // Add random offset
-    const y = row * spacingY + Math.random() * spacingY * 0.5; // Add random offset
+    while (!validPosition) {
+      const row = Math.floor(i / gridSize);
+      const col = i % gridSize;
 
-    // Ensure gas giants are within the arena bounds
-    const clampedX = Math.min(Math.max(x, gasGiantRadius), arenaSize.width - gasGiantRadius);
-    const clampedY = Math.min(Math.max(y, gasGiantRadius), arenaSize.height - gasGiantRadius);
+      x = col * spacingX + Math.random() * spacingX * 0.5; // Add random offset
+      y = row * spacingY + Math.random() * spacingY * 0.5; // Add random offset
+
+      // Ensure gas giants are within the arena bounds
+      const clampedX = Math.min(Math.max(x, gasGiantRadius), arenaSize.width - gasGiantRadius);
+      const clampedY = Math.min(Math.max(y, gasGiantRadius), arenaSize.height - gasGiantRadius);
+
+      x = clampedX;
+      y = clampedY;
+
+      // Check for overlap with existing gas giants
+      validPosition = gasGiants.every((giant) => {
+        const dx = giant.position.x - x;
+        const dy = giant.position.y - y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        return distance >= gasGiantRadius * 2; // Ensure no overlap
+      });
+    }
 
     const gasGiant = Matter.Bodies.circle(
-      clampedX,
-      clampedY,
+      x,
+      y,
       gasGiantRadius,
       { isStatic: true, render: { fillStyle: '#FF4500' } } // Dark orange color
     );
