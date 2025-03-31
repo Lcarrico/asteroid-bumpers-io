@@ -229,16 +229,20 @@ io.on('connection', (socket) => {
 
       Object.values(players).forEach((otherPlayer) => {
         if (otherPlayer !== player) {
-          const dx = otherPlayer.body.position.x - data.x;
-          const dy = otherPlayer.body.position.y - data.y;
+          const dx = otherPlayer.body.position.x - player.body.position.x;
+          const dy = otherPlayer.body.position.y - player.body.position.y;
           const distance = Math.sqrt(dx * dx + dy * dy);
 
           if (distance > 0 && distance <= shockwaveRadius) {
+            // Apply force to the other player
             const pushForce = {
               x: (dx / distance) * pushStrength,
               y: (dy / distance) * pushStrength,
             };
             Matter.Body.applyForce(otherPlayer.body, otherPlayer.body.position, pushForce);
+
+            // Mark the other player as touched by the shockwave's owner
+            otherPlayer.lastTouchedBy = socket.id;
           }
         }
       });
