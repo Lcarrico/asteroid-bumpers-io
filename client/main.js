@@ -473,7 +473,7 @@ const skills = {
   mass: 0,
   acceleration: 0,
   shockwave: 0,
-  freePoints: 30, // Start with 30 skill points for testing
+  freePoints: 99, // Start with 30 skill points for testing
   currentLevel: 0,
 };
 
@@ -622,7 +622,6 @@ kd.D.up(() => (movement.vx = 0));
 
 // Listen for game state updates
 socket.on('update', (state) => {
-  // console.log('Rendering players and AI:', state); // Log player and AI positions
   Object.assign(players, state); // Update players and AI (combined state)
 
   // Render players and AI
@@ -687,7 +686,9 @@ socket.on('update', (state) => {
 
     dot.x = entity.x;
     dot.y = entity.y;
-    dot.rotation = entity.rotation || 0;
+
+    // Always rotate the player
+    dot.rotation += 0.05; // Increment rotation for continuous spinning
 
     // Update the shockwave cooldown bar for the current player
     if (id === socket.id) {
@@ -743,6 +744,34 @@ socket.on('playerDied', (data) => {
     }
 
     playerContainer.removeChild(dot);
+
+    // Reset skills and free points if the current player died
+    if (data.id === socket.id) {
+      skills.mass = 0;
+      skills.acceleration = 0;
+      skills.shockwave = 0;
+      skills.freePoints = 0;
+      skills.currentLevel = 0;
+
+      // Update the skill UI to reflect the reset
+      updateSkillUI();
+
+      // Refresh the player's attributes and UI
+      updatePlayerAttributes();
+      updatePlayerLevel(0); // Reset level and free points
+      currentPlayerContainer.innerHTML = `<strong>Your Info:</strong><br>
+        Name: ${playerName || 'Player'}<br>
+        Score: 10<br>
+        Position: (0, 0)`; // Reset position and score in the UI
+
+      // Reset the skill labels in the skill UI
+      skillContainer.querySelectorAll('div').forEach((skillElement) => {
+        const skillName = skillElement.textContent.split(':')[0].toLowerCase();
+        if (skills[skillName] !== undefined) {
+          skillElement.textContent = `${skillName.charAt(0).toUpperCase() + skillName.slice(1)}: 0`;
+        }
+      });
+    }
   }
 });
 

@@ -190,10 +190,16 @@ io.on('connection', (socket) => {
       // Calculate the new mass based on the player's body area and skill points in mass
       const baseMass = player.body.area / 1000; // Base mass derived from body area
       const skillMass = (attributes.mass || 0) / 10; // Additional mass from skill points
-      const newMass = baseMass + skillMass;d
+      const newMass = baseMass + skillMass;
 
       // Update the player's mass
       Matter.Body.setMass(player.body, newMass);
+
+      // Adjust the player's collision size based on the new mass
+      const newRadius = player.body.circleRadius * Math.pow(1 + skillMass / 10, 0.5); // Scale radius proportionally to skillMass
+      Matter.Body.set(player.body, {
+        circleRadius: newRadius, // Update the collision radius
+      });
 
       // Store the updated attributes for use in other logic
       player.attributes = attributes;
@@ -323,102 +329,81 @@ Matter.Events.on(engine, 'collisionStart', (event) => {
 
     const playerA = Object.values(players).find((p) => p.body === bodyA);
     const playerB = Object.values(players).find((p) => p.body === bodyB);
+    const aiA = Object.entries(aiManager.ais).find(([_, ai]) => ai.body === bodyA);
+    const aiB = Object.entries(aiManager.ais).find(([_, ai]) => ai.body === bodyB);
+
     if (playerA && playerB) {
-      playerA.lastTouchedBy = bodyB.id;
-      playerB.lastTouchedBy = bodyA.id;
-    }
+      // Handle player-to-player collision
+      applyCollisionForce(playerA.body, playerB.body);
 
-    const player = Object.values(players).find((p) => p.body === bodyA || p.body === bodyB);
-    const gasGiant = gasGiants.find((giant) => giant === bodyA || giant === bodyB);
-
-    if (player && gasGiant) {
-      const playerId = player.body.id;
-      io.emit('playerDied', { id: playerId });
-
-      // Award all points to the last player who hit them
-      if (player.lastTouchedBy && players[player.lastTouchedBy]) {
-        players[player.lastTouchedBy].score += player.score; // Transfer all points
-      }
-
-      // Respawn the player
-      Matter.Body.setPosition(player.body, {
-        x: Math.random() * arenaSize.width,
-        y: Math.random() * arenaSize.height,
-      });
-      Matter.Body.setVelocity(player.body, { x: 0, y: 0 });
-
-      // Reset the player's score to 10 and mark them as just respawned
-      player.score = 10; // Reset to 10 points on respawn
-      player.justRespawned = true;
-      player.lastTouchedBy = null;
-    }
-
-    // Handle AI collision with gas giants
-    const ai = Object.entries(aiManager.ais).find(([_, ai]) => ai.body === bodyA || ai.body === bodyB);
-    if (ai && gasGiant) {
-      const [aiId] = ai; // Extract the AI ID
-
-      // Award a point to the last player who touched the AI
-      if (ai[1].lastTouchedBy && players[ai[1].lastTouchedBy]) {
-        players[ai[1].lastTouchedBy].score += 1;
-      }
-
-      io.emit('aiDied', { id: aiId, x: ai[1].body.position.x, y: ai[1].body.position.y, color: ai[1].color });
-      aiManager.handleAIDeath(aiId);
-    }
-
-    // Handle AI collision with walls
-    if (ai) {
-      const { x, y } = ai[1].body.position;
-      if (x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height) {
-        const [aiId] = ai; // Extract the AI ID
-
-        // Award a point to the last player who touched the AI
-        if (ai[1].lastTouchedBy && players[ai[1].lastTouchedBy]) {
-          players[ai[1].lastTouchedBy].score += 1;
-        }
-
-        io.emit('aiDied', { id: aiId, x: ai[1].body.position.x, y: ai[1].body.position.y, color: ai[1].color });
-        aiManager.handleAIDeath(aiId);
-      }
+      // Update lastTouchedBy for both players
+      playerA.lastTouchedBy = playerB.body.id;
+      playerB.lastTouchedBy = playerA.body.id;
+    } else if (playerA && aiB) {
+      // Handle player-to-AI collision
+      applyCollisionForce(playerA.body, aiB[1].body);
+      aiB[1].lastTouchedBy = playerA.body.id; // Track the last player who touched the AI
+    } else if (aiA && playerB) {
+      // Handle AI-to-player collision
+      applyCollisionForce(aiA[1].body, playerB.body);
+      aiA[1].lastTouchedBy = playerB.body.id; // Track the last player who touched the AI
+    } else if (aiA && aiB) {
+      // Handle AI-to-AI collision
+      applyCollisionForce(aiA[1].body, aiB[1].body);
     }
   });
 });
 
+// Function to apply collision force based on mass
+function applyCollisionForce(bodyA, bodyB) {
+  const dx = bodyB.position.x - bodyA.position.x;
+  const dy = bodyB.position.y - bodyA.position.y;
+  const distance = Math.sqrt(dx * dx + dy * dy);
+
+  if (distance > 0) {
+    const combinedMass = bodyA.mass + bodyB.mass;
+    const forceMagnitude = 0.05 * (bodyA.mass / combinedMass); // Scale force based on mass ratio
+    const force = {
+      x: (dx / distance) * forceMagnitude,
+      y: (dy / distance) * forceMagnitude,
+    };
+
+    // Apply force to both bodies
+    Matter.Body.applyForce(bodyA, bodyA.position, {
+      x: -force.x,
+      y: -force.y,
+    });
+    Matter.Body.applyForce(bodyB, bodyB.position, force);
+  }
+}
+
 setInterval(() => {
   Matter.Engine.update(engine, 1000 / 60);
-
-  // Apply gravity effect between players
-  const gravityStrength = 2.5; // Increased strength of the gravitational pull
-  const playerBodies = Object.values(players).map((player) => player.body);
-
-  playerBodies.forEach((bodyA) => {
-    playerBodies.forEach((bodyB) => {
-      if (bodyA !== bodyB) {
-        const dx = bodyB.position.x - bodyA.position.x;
-        const dy = bodyB.position.y - bodyA.position.y;
-        const distance = Math.sqrt(dx * dx + dy * dy);
-
-        if (distance > 0) {
-          const forceMagnitude = gravityStrength / (distance * distance); // Inverse square law
-          const force = {
-            x: (dx / distance) * forceMagnitude,
-            y: (dy / distance) * forceMagnitude,
-          };
-          Matter.Body.applyForce(bodyA, bodyA.position, force);
-        }
-      }
-    });
-  });
 
   for (const id in players) {
     const player = players[id];
     const { x, y } = player.body.position;
 
-    // Check if the player has crossed the boundaries
-    if (x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height) {
+    // Check if the player has crossed the boundaries or hit a gas giant
+    const outOfBounds =
+      x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height;
+    const hitGasGiant = gasGiants.some((giant) => {
+      const dx = giant.position.x - x;
+      const dy = giant.position.y - y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      return distance <= gasGiantRadius + dotRadius;
+    });
+
+    if (outOfBounds || hitGasGiant) {
       // Emit playerDied event for disintegration effect
       io.emit('playerDied', { id });
+
+      // Award all points to the last player who hit them
+      if (player.lastTouchedBy && players[player.lastTouchedBy]) {
+        const killer = players[player.lastTouchedBy];
+        killer.score += player.score; // Transfer all points
+        console.log(`${killer.name || 'Unknown'} killed ${player.name || 'Unknown'} and gained ${player.score} points.`);
+      }
 
       // Respawn the player
       Matter.Body.setPosition(player.body, {
@@ -427,13 +412,13 @@ setInterval(() => {
       });
       Matter.Body.setVelocity(player.body, { x: 0, y: 0 });
 
-      // Mark the player as just respawned
+      // Reset player's skills and free points
+      player.attributes = { mass: 0, acceleration: 0, shockwave: 0 }; // Reset skills
+      player.freePoints = 0; // Reset free points
+
+      // Reset the player's score to 10 and mark them as just respawned
+      player.score = 10; // Reset to 10 points on respawn
       player.justRespawned = true;
-
-      if (player.lastTouchedBy && players[player.lastTouchedBy]) {
-        players[player.lastTouchedBy].score += 1;
-      }
-
       player.lastTouchedBy = null;
     } else {
       // Reset the respawn flag if the player is within bounds
@@ -448,8 +433,25 @@ setInterval(() => {
   Object.entries(aiManager.ais).forEach(([id, ai]) => {
     const { x, y } = ai.body.position;
 
-    // Check if the AI has crossed the boundaries
-    if (x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height) {
+    // Check if the AI has crossed the boundaries or hit a gas giant
+    const outOfBounds =
+      x - dotRadius < 0 || x + dotRadius > arenaSize.width || y - dotRadius < 0 || y + dotRadius > arenaSize.height;
+    const hitGasGiant = gasGiants.some((giant) => {
+      const dx = giant.position.x - x;
+      const dy = giant.position.y - y;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      return distance <= gasGiantRadius + dotRadius;
+    });
+
+    if (outOfBounds || hitGasGiant) {
+      // Award a point to the last player who touched the AI
+      if (ai.lastTouchedBy && players[ai.lastTouchedBy]) {
+        const killer = players[ai.lastTouchedBy];
+        killer.score += 1; // Award 1 point
+        console.log(`${killer.name || 'Unknown'} killed AI ${id} and gained 1 point.`);
+      }
+
+      io.emit('aiDied', { id, x: ai.body.position.x, y: ai.body.position.y, color: ai.color });
       aiManager.handleAIDeath(id);
     }
   });
