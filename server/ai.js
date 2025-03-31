@@ -54,22 +54,125 @@ class AIManager {
     return this.ais[id];
   }
 
-  // Function to update AI movement (basic random movement for now)
-  updateAIMovement() {
+  // Function to update AI movement to prioritize ramming players into the nearest gas giant while avoiding walls and gas giants
+  updateAIMovement(players, gasGiants, io) {
     Object.values(this.ais).forEach((ai) => {
-      const forceMagnitude = 0.0005; // Small random force
-      const randomForce = {
-        x: (Math.random() - 0.5) * forceMagnitude,
-        y: (Math.random() - 0.5) * forceMagnitude,
-      };
-      Matter.Body.applyForce(ai.body, ai.body.position, randomForce);
+      const aiBody = ai.body;
 
-      // Keep AI within arena bounds
-      if (ai.body.position.x - 30 < 0 || ai.body.position.x + 30 > this.arenaSize.width) {
-        Matter.Body.setVelocity(ai.body, { x: -ai.body.velocity.x, y: ai.body.velocity.y });
+      // Find the nearest player
+      let nearestPlayer = null;
+      let nearestPlayerDistance = Infinity;
+      Object.values(players).forEach((player) => {
+        const dx = player.body.position.x - aiBody.position.x;
+        const dy = player.body.position.y - aiBody.position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance < nearestPlayerDistance) {
+          nearestPlayer = player;
+          nearestPlayerDistance = distance;
+        }
+      });
+
+      // Find the nearest gas giant
+      let nearestGasGiant = null;
+      let nearestGasGiantDistance = Infinity;
+      gasGiants.forEach((giant) => {
+        const dx = giant.position.x - aiBody.position.x;
+        const dy = giant.position.y - aiBody.position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+        if (distance < nearestGasGiantDistance) {
+          nearestGasGiant = giant;
+          nearestGasGiantDistance = distance;
+        }
+      });
+
+      if (nearestPlayer) {
+        // Calculate the vector to push the player toward the gas giant
+        if (nearestGasGiant) {
+          const playerToGiantVector = {
+            x: nearestGasGiant.position.x - nearestPlayer.body.position.x,
+            y: nearestGasGiant.position.y - nearestPlayer.body.position.y,
+          };
+          const magnitude = Math.sqrt(playerToGiantVector.x ** 2 + playerToGiantVector.y ** 2);
+          const normalizedVector = {
+            x: playerToGiantVector.x / magnitude,
+            y: playerToGiantVector.y / magnitude,
+          };
+
+          // Calculate the force to apply to the AI to intercept the player
+          const interceptVector = {
+            x: nearestPlayer.body.position.x - aiBody.position.x + normalizedVector.x * 100,
+            y: nearestPlayer.body.position.y - aiBody.position.y + normalizedVector.y * 100,
+          };
+          const interceptMagnitude = Math.sqrt(interceptVector.x ** 2 + interceptVector.y ** 2);
+          const interceptForce = {
+            x: (interceptVector.x / interceptMagnitude) * 0.0005,
+            y: (interceptVector.y / interceptMagnitude) * 0.0005,
+          };
+
+          // Apply the force to the AI
+          Matter.Body.applyForce(aiBody, aiBody.position, interceptForce);
+        }
+
+        // Use shockwave if near the player
+        if (nearestPlayerDistance < 150) {
+          io.emit('shockwave', {
+            x: aiBody.position.x,
+            y: aiBody.position.y,
+            color: ai.color,
+          });
+
+          // Apply force to nearby players
+          Object.values(players).forEach((player) => {
+            const dx = player.body.position.x - aiBody.position.x;
+            const dy = player.body.position.y - aiBody.position.y;
+            const distance = Math.sqrt(dx * dx + dy * dy);
+
+            if (distance > 0 && distance <= 150) {
+              const pushForce = {
+                x: (dx / distance) * 0.15, // Push strength
+                y: (dy / distance) * 0.15,
+              };
+              Matter.Body.applyForce(player.body, player.body.position, pushForce);
+            }
+          });
+        }
       }
-      if (ai.body.position.y - 30 < 0 || ai.body.position.y + 30 > this.arenaSize.height) {
-        Matter.Body.setVelocity(ai.body, { x: ai.body.velocity.x, y: -ai.body.velocity.y });
+
+      // Avoid gas giants by circling around them
+      if (nearestGasGiant && nearestGasGiantDistance < 300) {
+        const dx = nearestGasGiant.position.x - aiBody.position.x;
+        const dy = nearestGasGiant.position.y - aiBody.position.y;
+        const distance = Math.sqrt(dx * dx + dy * dy);
+
+        if (distance < 200) {
+          // Move away from the gas giant if too close
+          const avoidVector = {
+            x: -dx / distance,
+            y: -dy / distance,
+          };
+          Matter.Body.applyForce(aiBody, aiBody.position, {
+            x: avoidVector.x * 0.001,
+            y: avoidVector.y * 0.001,
+          });
+        } else {
+          // Circle around the gas giant
+          const tangentVector = {
+            x: -dy / distance,
+            y: dx / distance,
+          };
+          Matter.Body.applyForce(aiBody, aiBody.position, {
+            x: tangentVector.x * 0.0005,
+            y: tangentVector.y * 0.0005,
+          });
+        }
+      }
+
+      // Avoid walls
+      if (aiBody.position.x - 30 < 0 || aiBody.position.x + 30 > this.arenaSize.width) {
+        Matter.Body.setVelocity(aiBody, { x: -aiBody.velocity.x, y: aiBody.velocity.y });
+      }
+      if (aiBody.position.y - 30 < 0 || aiBody.position.y + 30 > this.arenaSize.height) {
+        Matter.Body.setVelocity(aiBody, { x: aiBody.velocity.x, y: -aiBody.velocity.y });
       }
     });
   }

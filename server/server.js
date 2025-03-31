@@ -380,7 +380,7 @@ setInterval(() => {
   }
 
   // Update AI movement
-  aiManager.updateAIMovement();
+  aiManager.updateAIMovement(players, gasGiants, io);
 
   // Handle AI death and respawn
   Object.entries(aiManager.ais).forEach(([id, ai]) => {
