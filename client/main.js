@@ -119,9 +119,24 @@ startButton.textContent = 'Start';
 startButton.style.padding = '10px 20px';
 startButton.style.cursor = 'pointer';
 
+// Add instructions below the input and button
+const instructions = document.createElement('div');
+instructions.style.marginTop = '15px';
+instructions.style.color = 'white';
+instructions.style.fontSize = '14px';
+instructions.style.textAlign = 'left';
+instructions.innerHTML = `
+  <strong>How to Play:</strong><br>
+  - Use <strong>W</strong>, <strong>A</strong>, <strong>S</strong>, <strong>D</strong> to move.<br>
+  - Press <strong>Space</strong> to activate a shockwave.<br>
+  - Avoid gas giants and knock other players and AI into them to gain points.<br>
+  - Survive and climb the leaderboard!
+`;
+
 nameInputContainer.appendChild(nameInput);
 nameInputContainer.appendChild(document.createElement('br'));
 nameInputContainer.appendChild(startButton);
+nameInputContainer.appendChild(instructions); // Append instructions
 document.body.appendChild(nameInputContainer);
 
 let playerName = '';
@@ -473,7 +488,7 @@ const skills = {
   mass: 0,
   acceleration: 0,
   shockwave: 0,
-  freePoints: 99, // Start with 30 skill points for testing
+  freePoints: 0,
   currentLevel: 0,
 };
 
@@ -565,12 +580,6 @@ function updatePlayerAttributes() {
   if (!currentPlayer) return;
 
   const attributes = calculatePlayerAttributes();
-
-  // Update the player's mass (affects size visually)
-  const playerDot = playerContainer.children.find((child) => child.playerId === socket.id);
-  if (playerDot) {
-    playerDot.scale.set(attributes.mass / 10); // Scale based on mass
-  }
 
   // Send updated attributes to the server
   socket.emit('updateAttributes', attributes);
@@ -667,7 +676,7 @@ socket.on('update', (state) => {
 
     // Draw the base shape with the main color
     dot.beginFill(PIXI.utils.string2hex(entity.color));
-    dot.drawPolygon(dot.customPoints.map((coord) => coord * 1.5)); // Scale up the shape
+    dot.drawPolygon(dot.customPoints.map((coord) => coord * 1.5)); // Scale up by 20%
     dot.endFill();
 
     // Add lighter and darker shades as overlays
@@ -677,8 +686,8 @@ socket.on('update', (state) => {
       const scale = 0.8 + index * 0.1; // Scale down for each shade
       const scaledPoints = dot.customPoints.map((coord, i) =>
         i % 2 === 0
-          ? coord * scale * 1.5 // Scale x-coordinates
-          : coord * scale * 1.5 // Scale y-coordinates
+          ? coord * scale * 1.5 // Scale x-coordinates by 20%
+          : coord * scale * 1.5 // Scale y-coordinates by 20%
       );
       dot.drawPolygon(scaledPoints);
       dot.endFill();
